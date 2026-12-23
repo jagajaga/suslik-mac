@@ -537,29 +537,6 @@ public enum KeyGuard {
   #endif
 }
 
-#if os(macOS)
-/// Put in a view, it keeps the window that shows it out of screenshots, screen recording and screen sharing
-/// (`sharingType = .none`): the key sheet's own window.
-public struct NoCaptureWindow: NSViewRepresentable {
-  public init() {}
-  public func makeNSView(context: Context) -> NSView { Marker() }
-  public func updateNSView(_ v: NSView, context: Context) { v.window?.sharingType = .none }
-
-  final class Marker: NSView {
-    override func viewDidMoveToWindow() {
-      super.viewDidMoveToWindow()
-      window?.sharingType = .none
-    }
-  }
-}
-#else
-/// The iPhone has no way to leave a view out of a screenshot: the sheet blanks the key while the screen is captured
-/// (SwiftUI's `isSceneCaptured`) and hides it after a screenshot (this notification).
-public enum ScreenshotNotice {
-  public static let name = UIApplication.userDidTakeScreenshotNotification
-}
-#endif
-
 // feature: settings.backups
 /// Where a copy's sign-in page opens: the Mac's default browser; on the iPhone a sign-in window over the app
 /// (ASWebAuthenticationSession), which is closed once this device caught the answer. [closed] is told when he closed

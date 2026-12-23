@@ -96,7 +96,7 @@ public struct KeySheetSpec: Equatable, Sendable {
 /// hides it and asks for three groups, and the signed confirmation checks them on the server.
 ///
 /// The key is held here only while it is shown: never logged, never saved or restored with the window, dropped when the
-/// owner says he saved it, when it is hidden after a screenshot and when the sheet closes. An answer that arrives
+/// owner says he saved it or closes the sheet. An answer that arrives
 /// after that (a late or a second one) is thrown away.
 @MainActor @Observable
 public final class KeySheetFlow {
@@ -119,8 +119,6 @@ public final class KeySheetFlow {
   public private(set) var problem: String?
   /// The key, while shown. Nothing else holds it.
   public private(set) var key: KeyText?
-  /// Hidden on screen while the key is shown: after a screenshot (the iPhone).
-  public private(set) var hiddenAfterScreenshot = false
   /// The groups to type back, 1-based.
   public private(set) var asked: [Int] = []
   /// The key went to the clipboard (its line says it is cleared in a minute).
@@ -166,7 +164,6 @@ public final class KeySheetFlow {
       guard let text, !text.isEmpty else { problem = String(localized: "Your server did not send the key. Try again."); return }
       key = KeyText(text)
       groupCount = key?.groups.count ?? 0
-      hiddenAfterScreenshot = false
       copied = false
       step = .showing
     case .cancelled:
@@ -192,18 +189,11 @@ public final class KeySheetFlow {
 
   /// "I've saved it": the key is dropped, and the groups to type back are chosen.
   public func saved() {
-    guard step == .showing, key != nil || hiddenAfterScreenshot else { return }
+    guard step == .showing, key != nil else { return }
     asked = pick(groupCount)
     drop()
     problem = nil
     step = .confirming
-  }
-
-  /// A screenshot was taken while the key was on screen: it is dropped, and the sheet says why it went.
-  public func screenshotTaken() {
-    guard step == .showing, key != nil else { return }
-    drop()
-    hiddenAfterScreenshot = true
   }
 
   /// Sends the typed groups beside the signed confirmation. True when the server took them.

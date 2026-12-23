@@ -26,6 +26,21 @@ import Testing
     #expect(!model.working)
   }
 
+  @MainActor @Test func reopenDuringSwitchKeepsConfirmedSelectionAndTargetSeparate() async throws {
+    let demo = DemoBackend(wordDelay: 0)
+    await demo.demoAIAccount(switching: true)
+    let model = AIAccountModel(backend: demo)
+    let poll = Task { await model.open() }
+    defer { poll.cancel() }
+    for _ in 0..<100 where model.switchingTo == nil { try await Task.sleep(for: .milliseconds(50)) }
+    #expect(model.switchingTo == .codex)
+    #expect(model.status?.selected == .claude)
+    #expect(model.status?.ready.count == 4)
+    #expect(model.working)
+    await model.use(.codexKey)
+    #expect(model.switchingTo == .codex)
+  }
+
   @Test func circleRequiresReadyAccountsAndConsent() throws {
     var rule = AIAccount.Circle()
     rule.enabled = true

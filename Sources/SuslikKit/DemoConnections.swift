@@ -67,6 +67,7 @@ public struct DemoConnections: Sendable {
   // The simulator and tests use the same detail, ticket exchange and status requests as a paired device.
   var demoAI = ProcessInfo.processInfo.arguments.contains { $0.hasPrefix("connections-ext-ai") }
   var aiSelected = "claude"
+  var aiSwitching = ProcessInfo.processInfo.arguments.contains("connections-ext-ai-switch")
   var aiCircle = AIAccount.Circle()
   private var aiRow: [String: Any] {
     ["id": AIAccount.controlID, "title": "AI account", "state": "connected", "on": true, "source": "builtin",
@@ -160,10 +161,18 @@ public struct DemoConnections: Sendable {
         return json(["ticket": token])
       }
       guard b["ticket"] as? String == token else { return json(["error": "expired"]) }
+      if ProcessInfo.processInfo.arguments.contains("connections-ext-ai-code") {
+        return json(["busy": "connect", "code": "DEMO-1234"])
+      }
       if let mode = b["mode"] as? String { aiSelected = mode }
       if let rule = b["circle"] as? [String: Any] { aiCircle = try JSONDecoder().decode(AIAccount.Circle.self, from: json(rule)) }
-      return json(["selected": aiSelected, "chat": aiSelected, "ready": AIAccount.allCases.map(\.rawValue),
-                   "circle": try JSONSerialization.jsonObject(with: JSONEncoder().encode(aiCircle))])
+      var snapshot: [String: Any] = ["selected": aiSelected, "chat": aiSelected, "ready": AIAccount.allCases.map(\.rawValue),
+                                     "circle": try JSONSerialization.jsonObject(with: JSONEncoder().encode(aiCircle))]
+      if aiSwitching {
+        snapshot["busy"] = "use"
+        snapshot["target"] = "codex"
+      }
+      return json(snapshot)
     }
     if let d = try googleDriveRoute(method, rest, query: query) { return json(d) }
     // An extension of the standard answers under …/ext/<id>; a connector's server switches (Gmail and Calendar for the
@@ -561,7 +570,10 @@ extension DemoBackend {
     return try account.connect.handle(method, path, query: query, body: body, missing: { k in !(keys.first { $0.key == k }?.set ?? false) }, now: Date())
   }
 
-  public func demoAIAccount() { account.connect.demoAI = true }
+  public func demoAIAccount(switching: Bool = false) {
+    account.connect.demoAI = true
+    account.connect.aiSwitching = switching
+  }
 
   /// For the captures and tests: the demo server as one older than More connectors (no `more`), or back.
   public func demoMoreConnectors(_ on: Bool) { account.connect.more.on = on }

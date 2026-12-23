@@ -4,13 +4,13 @@ import Testing
 @testable import Suslik
 @testable import SuslikKit
 
-/// The live assistant's panel: never in a screen share, always on top, typing without taking the call app's place.
+/// The live assistant's panel: always on top, typing without taking the call app's place.
 /// feature: live.panel
 @MainActor @Suite struct LivePanelTests {
-  @Test func thePanelIsLeftOutOfScreenCaptureAndFloatsEverywhere() {
+  @Test func thePanelFloatsEverywhereAndAllowsScreenshots() {
     _ = NSApplication.shared
     let w = LivePanelWindow.make(size: LivePanel.size)
-    #expect(w.sharingType == .none)
+    #expect(w.sharingType != .none)
     #expect(w.level == .floating)
     #expect(w.collectionBehavior.contains(.canJoinAllSpaces))
     #expect(w.collectionBehavior.contains(.fullScreenAuxiliary))
@@ -19,14 +19,16 @@ import Testing
     #expect(w.canBecomeKey && !w.canBecomeMain)
   }
 
-  @Test func theShownPanelIsTheExcludedOne() {
+  @Test func theShownPanelAndRecorderAllowScreenshots() throws {
     _ = NSApplication.shared
     LivePanel.shared.show()
     defer { LivePanel.shared.window?.orderOut(nil) }
-    #expect(LivePanel.shared.window?.sharingType == NSWindow.SharingType.none)
+    let panel = try #require(LivePanel.shared.window)
+    #expect(panel.sharingType != .none)
+    #expect(RecorderBannerWindow.make(size: CGSize(width: 350, height: 80)).sharingType != .none)
   }
 
-  /// No other code makes the live panel's window: every one comes from LivePanelWindow.make (sharingType .none).
+  /// No other code makes the live panel's window: every one comes from LivePanelWindow.make.
   @Test func onlyMakeCreatesLivePanelWindows() throws {
     var own: [String] = []
     for f in SelectionSummaryGuardTests.swiftFiles() {
