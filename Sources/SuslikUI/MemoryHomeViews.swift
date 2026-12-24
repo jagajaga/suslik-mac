@@ -3,13 +3,18 @@ import SuslikKit
 
 // feature: memory.page
 /// The one row of the Memory page, its Details and its review screens (Mac and iPhone alike): a symbol in its colour,
-/// a title over its lines (wrapped, never cut), an optional bar, and a chevron when a click opens something. Every row
-/// on these screens is this one; none draws its own (MemoryHomeGuardTests).
+/// a title over its lines (wrapped, never cut, unless the row says how many lines it shows), an optional bar, a quiet
+/// word at its end, and a chevron when a click opens something. A row without a symbol starts at the card's edge. Every
+/// row on these screens is this one; none draws its own (MemoryHomeGuardTests).
 public struct MemoryRow: View {
-  public var symbol: String
+  public var symbol: String?
   public var tint: Color
   public var title: String
   public var detail: String?
+  /// The most lines of the detail (nil: all of it).
+  public var detailLines: Int?
+  /// A quiet word at the row's end ("Likely").
+  public var note: String?
   public var bar: Double?
   public var opens = false
   public var titleTone: SecretsBadge.Tone? = nil
@@ -18,12 +23,14 @@ public struct MemoryRow: View {
   public var body: some View {
     HStack(alignment: .top, spacing: 12) {
       // The state's colour on its symbol, as the sources' rows mark theirs (no tile of its own: GraphsComponentGuardTests).
-      Image(systemName: symbol)
-        .font(.system(size: 17, weight: .medium))
-        .symbolRenderingMode(.hierarchical)
-        .foregroundStyle(tint)
-        .frame(width: 28, height: 24)
-        .accessibilityHidden(true)
+      if let symbol {
+        Image(systemName: symbol)
+          .font(.system(size: 17, weight: .medium))
+          .symbolRenderingMode(.hierarchical)
+          .foregroundStyle(tint)
+          .frame(width: 28, height: 24)
+          .accessibilityHidden(true)
+      }
       VStack(alignment: .leading, spacing: 3) {
         Text(title)
           .font(.body.weight(.medium))
@@ -35,11 +42,16 @@ public struct MemoryRow: View {
           Text(detail)
             .font(.callout)
             .foregroundStyle(SecretsBadge.quietText)
+            .lineLimit(detailLines)
             .fixedSize(horizontal: false, vertical: true)
             .contrastProbe("\(probe) detail")
         }
       }
       Spacer(minLength: 4)
+      if let note {
+        Text(note).font(.callout).foregroundStyle(SecretsBadge.quietText).lineLimit(1).fixedSize().padding(.top, 1)
+          .contrastProbe("\(probe) note")
+      }
       if opens {
         Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary).padding(.top, 6)
           .accessibilityHidden(true)
@@ -50,10 +62,10 @@ public struct MemoryRow: View {
     .accessibilityElement(children: .combine)
   }
 
-  public init(symbol: String, tint: Color, title: String, detail: String? = nil, bar: Double? = nil, opens: Bool = false,
-              titleTone: SecretsBadge.Tone? = nil, probe: String) {
-    self.symbol = symbol; self.tint = tint; self.title = title; self.detail = detail; self.bar = bar; self.opens = opens
-    self.titleTone = titleTone; self.probe = probe
+  public init(symbol: String?, tint: Color = MemoryRow.grey, title: String, detail: String? = nil, detailLines: Int? = nil, note: String? = nil,
+              bar: Double? = nil, opens: Bool = false, titleTone: SecretsBadge.Tone? = nil, probe: String) {
+    self.symbol = symbol; self.tint = tint; self.title = title; self.detail = detail; self.detailLines = detailLines; self.note = note
+    self.bar = bar; self.opens = opens; self.titleTone = titleTone; self.probe = probe
   }
 
   public static let green = Color(red: 0.30, green: 0.69, blue: 0.31)
@@ -90,6 +102,8 @@ public struct MemoryRow: View {
 /// A card of rows, each a button when it opens something, divided as a list is: the page's cards are all this one.
 public struct MemoryRows<Item: Identifiable, Row: View>: View {
   public let items: [Item]
+  /// Its rows have a symbol: the lines between them start under the words.
+  public var symbols = true
   public var tap: ((Item) -> Void)?
   @ViewBuilder public let row: (Item) -> Row
 
@@ -97,7 +111,7 @@ public struct MemoryRows<Item: Identifiable, Row: View>: View {
     GraphCard(padding: 0) {
       VStack(alignment: .leading, spacing: 0) {
         ForEach(items) { item in
-          if item.id != items.first?.id { Divider().padding(.leading, 52) }
+          if item.id != items.first?.id { Divider().padding(.leading, symbols ? 52 : 12) }
           if let tap {
             Button { tap(item) } label: { row(item) }.buttonStyle(.plain)
           } else {
@@ -108,8 +122,8 @@ public struct MemoryRows<Item: Identifiable, Row: View>: View {
     }
   }
 
-  public init(_ items: [Item], tap: ((Item) -> Void)? = nil, @ViewBuilder row: @escaping (Item) -> Row) {
-    self.items = items; self.tap = tap; self.row = row
+  public init(_ items: [Item], symbols: Bool = true, tap: ((Item) -> Void)? = nil, @ViewBuilder row: @escaping (Item) -> Row) {
+    self.items = items; self.symbols = symbols; self.tap = tap; self.row = row
   }
 }
 
@@ -127,28 +141,32 @@ public struct MemoryHomeTop: View {
   public let status: MemoryHome.Status
   public let knows: MemoryHome.Knows?
   public var openStatus: () -> Void
+  /// What Suslik knows, card by card (feature: memory.cards).
+  public var openCards: () -> Void
   public var ask: () -> Void
 
   private enum Part: String, Identifiable { case status, knows, ask; var id: String { rawValue } }
 
   public var body: some View {
     MemoryRows([Part.status] + (knows == nil ? [] : [.knows]) + [.ask], tap: { p in
-      switch p { case .status: openStatus(); case .knows: openStatus(); case .ask: ask() }
+      switch p { case .status: openStatus(); case .knows: knows?.cards == true ? openCards() : openStatus(); case .ask: ask() }
     }) { p in
       switch p {
       case .status:
         MemoryRow(symbol: MemoryRow.symbol(status.tone), tint: MemoryRow.tint(status.tone), title: status.title, detail: status.detail,
                   bar: status.bar, opens: true, titleTone: status.tone == .problem ? .bad : nil, probe: "memory status")
       case .knows:
-        MemoryRow(symbol: "brain", tint: MemoryRow.purple, title: knows?.title ?? "", detail: knows?.from, opens: true, probe: "memory knows")
+        MemoryRow(symbol: "brain", tint: MemoryRow.purple, title: knows?.title ?? "", detail: knows?.from, detailLines: knows?.cards == true ? 1 : nil,
+                  opens: true, probe: "memory knows")
       case .ask:
         MemoryRow(symbol: "magnifyingglass", tint: MemoryRow.blue, title: MemoryHome.askTitle, detail: MemoryHome.askHint, opens: true, probe: "memory ask")
       }
     }
   }
 
-  public init(status: MemoryHome.Status, knows: MemoryHome.Knows?, openStatus: @escaping () -> Void, ask: @escaping () -> Void) {
-    self.status = status; self.knows = knows; self.openStatus = openStatus; self.ask = ask
+  public init(status: MemoryHome.Status, knows: MemoryHome.Knows?, openStatus: @escaping () -> Void, openCards: @escaping () -> Void,
+              ask: @escaping () -> Void) {
+    self.status = status; self.knows = knows; self.openStatus = openStatus; self.openCards = openCards; self.ask = ask
   }
 }
 

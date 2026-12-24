@@ -260,6 +260,8 @@ final class PhoneModel: SignInModel {
   var mapRequest: MeetingsMapRoute?
   /// A place of the menu a link opened (suslik://memory, people, notes).
   var placeRequest: PhonePlace?
+  /// The part of Memory that link names (suslik://memory/cards). feature: memory.cards
+  var memoryRequest: MemoryRoute?
   /// A learned skill's page a link opened (suslik://skill/<name>).
   var skillRequest: SkillRoute?
 
@@ -285,6 +287,8 @@ final class PhoneModel: SignInModel {
       mapRequest = MeetingsMapRoute(person: person, meeting: meeting)
       return
     }
+    // feature: memory.cards
+    if case .memory(part: "cards")? = DeepLink(url) { memoryRequest = .cards; placeRequest = .memory; return }
     switch SuslikLink(url) {
     case .workspace(let p)?: openDocument(.workspace(p), backend: store.backend)
     // A vault note opens in the note viewer (feature: notes); the assistant's workspace files in Quick Look.

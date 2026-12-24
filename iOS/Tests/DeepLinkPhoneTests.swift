@@ -19,7 +19,10 @@ import SuslikKit
     m.handle(URL(string: "suslik://chats")!)
     #expect(m.tabRequest == .chats)
     m.handle(URL(string: "suslik://memory")!)
-    #expect(m.placeRequest == .memory)
+    #expect(m.placeRequest == .memory && m.memoryRequest == nil)
+    // feature: memory.cards
+    m.handle(URL(string: "suslik://memory/cards")!)
+    #expect(m.placeRequest == .memory && m.memoryRequest == .cards)
     m.handle(URL(string: "suslik://people")!)
     #expect(m.placeRequest == .people)
     m.handle(URL(string: "suslik://notes")!)

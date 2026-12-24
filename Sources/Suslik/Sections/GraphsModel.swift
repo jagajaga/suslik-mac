@@ -71,6 +71,8 @@ final class GraphsModel {
   var pulse = GraphLoad<PulseAnswer>()
   var health = GraphLoad<GraphHealth>()
   var issues = GraphLoad<GraphIssues>()
+  /// What Suslik knows, card by card, on the Memory page. feature: memory.cards
+  var cards = GraphLoad<MemoryCards>()
 
   /// The person whose network is shown (an id, or a name the server resolves).
   var personKey: String?
@@ -192,6 +194,16 @@ final class GraphsModel {
     if backend.keepsAnswers, issues.value == nil, let kept = await CacheRead.only({ try await backend.graphIssues() }) { issues.value = kept.value }
     let r = await CacheRead.$mode.withValue(.fallBack) { await Self.fetch { try await backend.graphIssues() } }
     if case .failure = r, issues.value != nil { issues.loading = false } else { Self.apply(r, to: &issues) }
+  }
+
+  // feature: memory.cards, offline.cache
+  /// The cards as this Mac kept them, at once; then the server's, or offline the kept ones (health's indicator says so).
+  func loadCards(force: Bool = false) async {
+    guard force || (cards.value == nil && !cards.loading) else { return }
+    cards.loading = true
+    let backend = backend
+    if backend.keepsAnswers, cards.value == nil, let kept = await CacheRead.only({ try await backend.graphCards() }) { cards.value = kept.value }
+    Self.apply(await CacheRead.$mode.withValue(.fallBack) { await Self.fetch { try await backend.graphCards() } }, to: &cards)
   }
 
   /// [f] in a task of its own: the view that asked (a SwiftUI `.task`) is often replaced while the answer is on its
