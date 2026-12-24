@@ -1,6 +1,5 @@
 import Foundation
 
-// feature: memory.cards
 /// What Suslik knows about his life, worked out from his messages (GET /api/v1/graphs/cards): the subjects in the
 /// server's order, each with its cards, each card with the messages that show it. The server words `since`, `until`
 /// and a message's `when`: shown as they are.
