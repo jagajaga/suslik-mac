@@ -112,6 +112,8 @@ struct PhoneRoot: View {
     if screen == "inbox-proposal" || screen == "inbox-approve" { path.append(InboxItemRoute(id: DemoSections.proposalItem)) }
     // The captures' Memory ▸ Details and a review (feature: memory.page): "memory-details", "memory-review-<kind>".
     if screen == "memory-details" { path.append(MemoryRoute.details) }
+    // What Suslik knows (feature: memory.cards): "memory-cards", "memory-cards-<subject>", "memory-card-<id>" (the demo's).
+    if screen.hasPrefix("memory-card") { path.append(MemoryRoute.cards) }
     if screen.hasPrefix("memory-review-") { path.append(MemoryRoute.review(String(screen.dropFirst("memory-review-".count)))) }
     _menuPath = State(initialValue: path)
   }
@@ -198,6 +200,12 @@ struct PhoneRoot: View {
       model.skillRequest = nil
       menuPath.append(r)
     }
+    // A note's link tapped in the menu (a card's message, feature: memory.cards): pushed there, as a skill's page is.
+    .onChange(of: model.noteRequest) { _, r in
+      guard let r, menu else { return }
+      model.noteRequest = nil
+      menuPath.append(r.target)
+    }
     .onChange(of: model.settingsRequest, initial: true) { _, r in
       guard let r else { return }
       model.settingsRequest = nil
@@ -212,12 +220,14 @@ struct PhoneRoot: View {
       guard let t else { return }
       model.tabRequest = nil; menu = false; tab = t
     }
-    // suslik://memory, people, notes (feature: deeplinks): that place in the menu.
+    // suslik://memory, people, notes (feature: deeplinks): that place in the menu; suslik://memory/cards: its cards.
     .onChange(of: model.placeRequest, initial: true) { _, p in
       guard let p else { return }
       model.placeRequest = nil
       var path = NavigationPath()
       path.append(p)
+      if p == .memory, let r = model.memoryRequest { path.append(r) }
+      model.memoryRequest = nil
       menuPath = path; menu = true
     }
     // suslik://inbox[/<id>] (feature: inbox.open, deeplinks): the Inbox, or that item's page.
@@ -335,6 +345,12 @@ struct PhoneRoot: View {
       } else if PhoneLaunch.current.screen == "memory-source" {
         await (store.backend as? DemoBackend)?.showSourceAction("garmin", "feed-now", "done")
         menuPath.append(MemorySourceRoute(id: "garmin"))
+      }
+      if let screen = PhoneLaunch.current.screen, screen.hasPrefix("memory-card"), let all = try? await store.backend.graphCards() {
+        if let s = all.subject(String(screen.dropFirst("memory-cards-".count))) { menuPath.append(MemoryRoute.subject(s)) }
+        if let (s, c) = all.find(card: String(screen.dropFirst("memory-card-".count))) {
+          menuPath.append(MemoryRoute.subject(s)); menuPath.append(MemoryRoute.card(c))
+        }
       }
       if let screen = PhoneLaunch.current.screen, screen.hasPrefix("backups") {
         let state = screen == "backups-key" ? DemoBackupState.keyNotConfirmed : DemoBackupState(rawValue: String(screen.dropFirst("backups-".count))) ?? .working
@@ -489,6 +505,10 @@ struct PhoneMenu: View {
       .navigationDestination(for: MemoryRoute.self) { r in
         switch r {
         case .details: MemoryDetailsScreen(store: store)
+        // feature: memory.cards
+        case .cards: MemorySubjectsScreen(store: store) { path.append($0) }
+        case .subject(let s): MemorySubjectScreen(subject: s) { path.append($0) }
+        case .card(let c): MemoryCardScreen(card: c)
         case .review(let k): MemoryReviewScreen(store: store, kind: k) { id in model.chatRequest = id }
         }
       }

@@ -833,6 +833,11 @@ enum Screenshots {
     await shot("95-memory-review-junk")
     await show("memory:details", wait: 1.5)
     await shot("96-memory-details")
+    // What Suslik knows: the subjects, a subject's cards, one card (feature: memory.cards).
+    for (target, name) in [("cards", "97-memory-cards"), ("cards-vehicles", "97-memory-cards-subject"), ("card-demo-car", "97-memory-cards-card")] {
+      await show("memory:\(target)", wait: 1)
+      await shot(name)
+    }
     // A source's setup (feature: memory.sources), as a click on its row's chevron opens it: Telegram behind with its
     // fix, WhatsApp's phones with a backup running, Gmail's mail filter, the stray namespaces.
     await demo.showSourceAction("whatsapp", "backup-now", "running")

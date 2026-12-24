@@ -14,6 +14,7 @@ import Foundation
 ///     suslik://inbox[/<id>]                   the bot's inbox, or one item
 ///     suslik://favourites                     the starred messages
 ///     suslik://memory                         Memory: is it working, what it knows, what needs you (feature: memory.page)
+///     suslik://memory/cards                   Memory ▸ What Suslik knows (feature: memory.cards)
 ///     suslik://memory/details                 Memory ▸ Details; suslik://memory/review/<kind> a review screen
 ///     suslik://settings[/<page>]              Settings, or one of its pages
 public enum DeepLink: Hashable, Sendable {
@@ -33,7 +34,7 @@ public enum DeepLink: Hashable, Sendable {
   case map(person: String?, meeting: String?)
   case inbox(id: String?)
   case favourites
-  /// part: "details" or "review/<kind>" (Memory ▸ Details, a review screen); nil: the page.
+  /// part: "details", "cards" or "review/<kind>" (Memory ▸ Details, What Suslik knows, a review screen); nil: the page.
   case memory(part: String? = nil)
   case settings(page: String?)
 
@@ -103,7 +104,7 @@ public enum DeepLink: Hashable, Sendable {
     case "favourites": guard path.isEmpty else { return nil }; self = .favourites
     case "memory":
       if path.isEmpty { self = .memory() }
-      else if path == "details" || (path.hasPrefix("review/") && ["duplicate", "junk_person", "bad_date"].contains(String(path.dropFirst(7)))) {
+      else if ["details", "cards"].contains(path) || (path.hasPrefix("review/") && ["duplicate", "junk_person", "bad_date"].contains(String(path.dropFirst(7)))) {
         self = .memory(part: path)
       } else { return nil }
     case "settings":

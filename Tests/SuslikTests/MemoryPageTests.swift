@@ -125,10 +125,70 @@ import Testing
     #expect(sections.show(try #require(DeepLink(string: "suslik://memory")).showTarget) == .memory)
     #expect(sections.show("memory:sources") == .memory && sections.memoryPart == .overview)
     #expect(sections.show("memory:details") == .memory && sections.memoryPart == .details)
+    // feature: memory.cards
+    #expect(sections.show(try #require(DeepLink(string: "suslik://memory/cards")).showTarget) == .memory && sections.memoryPart == .cards)
     #expect(sections.show("memory:review-bad_date") == .memory && sections.memoryPart == .review("bad_date"))
     #expect(sections.show("graphs:health") == .memory && sections.memoryPart == .overview)
     #expect(sections.show("graphs:pulse") == .graphs && sections.graphs.tab == .pulse)
     #expect(!GraphTab.allCases.map(\.rawValue).contains("health"), "Data Health is Memory's, not a second copy in Graphs")
+  }
+
+  // feature: memory.cards
+  /// The list has a row for what Suslik knows once the server's cards are in, and none without; a subject and a card
+  /// open from it stay under that row.
+  @Test func theListHasARowForTheCards() async throws {
+    let (_, sections) = await Self.demo()
+    #expect(!MemoryList.parts([], cards: nil).contains(.cards) && !MemoryList.parts([], cards: MemoryCards(subjects: [])).contains(.cards))
+    await sections.graphs.loadCards()
+    let cards = try #require(sections.graphs.cards.value)
+    #expect(MemoryList.parts([], cards: cards) == [.overview, .cards, .details])
+    for p in [MemoryPart.cards, .subject("vehicles"), .card("demo-bike")] {
+      #expect(p.row == .cards && MemoryPart(rawValue: p.rawValue) == p)
+    }
+  }
+
+  /// The subjects, a subject's cards and a card draw their words at both widths, light and dark; a long card in Russian
+  /// is drawn whole (its text is as high as its lines need).
+  @Test func theCardsDrawTheirWords() async throws {
+    let (_, sections) = await Self.demo()
+    await sections.graphs.loadCards()
+    let dir = ProcessInfo.processInfo.environment["SUSLIK_SNAPSHOTS"]
+    for (look, name) in [(NSAppearance.Name.aqua, "light"), (.darkAqua, "dark")] {
+      for width in [560, 900] as [CGFloat] {
+        for part in [MemoryPart.overview, .cards, .subject("vehicles"), .card("demo-bike"), .card("demo-car"), .card("demo-tram")] {
+          sections.memoryPart = part
+          let rep = try #require(await Offscreen.draw(MemoryPage(sections: sections).environment(sections), size: NSSize(width: width, height: 1100), look: look, settle: 1))
+          if let dir { try Offscreen.write(rep, "\(dir)/cards-\(part.rawValue)-\(Int(width))-\(name).png") }
+          #expect(Offscreen.ink(rep, in: CGRect(x: 24, y: 20, width: width - 48, height: 200)) > 0.005, "\(name) \(width): \(part.rawValue)")
+        }
+      }
+      sections.memoryPart = .card("demo-bike")
+      let list = try #require(await Offscreen.draw(MemoryList(sections: sections).environment(sections), size: NSSize(width: 300, height: 400), look: look, settle: 0.8))
+      if let dir { try Offscreen.write(list, "\(dir)/cards-list-\(name).png") }
+      sections.memoryPart = nil
+    }
+  }
+
+  /// A card opens at its top, however far down its subject he was; Back shows the subject where he left it.
+  @Test func backFromACardIsWhereHeLeftTheSubject() async throws {
+    let (_, sections) = await Self.demo()
+    await sections.graphs.loadCards()
+    sections.memoryPart = .subject("vehicles")
+    _ = NSApplication.shared
+    let size = NSSize(width: 560, height: 260)
+    let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless], backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    defer { window.close() }
+    let host = NSHostingView(rootView: MemoryPage(sections: sections).environment(sections).frame(width: size.width, height: size.height))
+    window.contentView = host
+    func scroll(_ v: NSView) -> NSScrollView? { (v as? NSScrollView) ?? v.subviews.lazy.compactMap(scroll).first }
+    func offset() -> CGFloat? { host.layoutSubtreeIfNeeded(); return scroll(host)?.contentView.bounds.minY }
+    await until("the subject") { (scroll(host)?.documentView?.frame.height ?? 0) > 400 }
+    let top = try #require(offset())
+    sections.memoryPart = .card("demo-tram")   // the last one, far below this window's height
+    await until("the card, from its top") { (scroll(host)?.documentView?.frame.height ?? 999) < 400 && abs((offset() ?? 99) - top) < 2 }
+    sections.memoryPart = .subject("vehicles")
+    await until("the subject where he left it") { (offset() ?? 0) > top + 100 }
   }
 
   /// Your Cap…'s sheet (feature: memory.page) draws its words in both modes, light and dark: the choice, and the time

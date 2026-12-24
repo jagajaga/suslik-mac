@@ -89,6 +89,7 @@ POST /api/v1/folders/rebuild                                  # Sources/SuslikKi
 POST /api/v1/folders/suggestions/:id/accept                   # Sources/SuslikKit/Gateway.swift:482 <- Store.swift:763, SuggestionReview.swift:86, SuggestionBatch.swift:170 <- Sources/SuslikUI/FoldersUI.swift:160
 POST /api/v1/folders/suggestions/:id/dismiss                  # Sources/SuslikKit/Gateway.swift:482 <- Store.swift:763, SuggestionReview.swift:94, SuggestionBatch.swift:171 <- Sources/SuslikUI/FoldersUI.swift:162
 GET /api/v1/graphs                                            # Sources/SuslikKit/Sections/Graphs.swift:1116 <- Sources/Suslik/Sections/GraphsModel.swift:128
+GET /api/v1/graphs/cards                                      # Sources/SuslikKit/Sections/MemoryCards.swift (graphCards) <- Sources/Suslik/Sections/GraphsModel.swift (loadCards)
 PUT /api/v1/graphs/circles/:key/name                          # Sources/SuslikKit/Sections/Graphs.swift:1134 <- Sources/Suslik/Sections/GraphsModel.swift:423
 POST /api/v1/graphs/facts/:uuid/:action                       # Sources/SuslikKit/Sections/Graphs.swift:1165 (graphFix; server-given path, Graphs.swift:898) <- Sources/Suslik/Sections/GraphsModel.swift:376, Sources/SuslikUI/MemoryReview.swift:80
 GET /api/v1/graphs/health                                     # Sources/SuslikKit/Sections/Graphs.swift:1145 <- Sources/Suslik/Sections/GraphsModel.swift:181

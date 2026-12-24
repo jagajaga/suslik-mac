@@ -668,7 +668,7 @@ struct DemoGraphs {
     }
     switch p.count > 1 ? p[1] : "" {
     case "": return ["enabled": true, "maxNodes": 80, "maxNetworkNodes": GraphQuery.networkLimit, "circleRename": true,
-                     "views": ["network", "person", "path", "meetings", "pulse", "health", "issues"], "issueKinds": GraphIssues.allKinds]
+                     "views": ["network", "person", "path", "meetings", "pulse", "health", "issues", "cards"], "issueKinds": GraphIssues.allKinds]
     case "network": return network(limit: try int("limit", 60, 10...GraphQuery.networkLimit))
     case "person" where p.count == 3: return try person(p[2], limit: try int("limit", 40, 5...80))
     case "path":
@@ -678,6 +678,7 @@ struct DemoGraphs {
     case "pulse": return pulse()
     case "health": return health(off: off)
     case "issues": return issues(kind: q("kind") ?? "all", off: off)
+    case "cards": return DemoCards.answer()
     default: throw GatewayError(status: 404, message: "No graph view '\(p.dropFirst().joined(separator: "/"))'")
     }
   }

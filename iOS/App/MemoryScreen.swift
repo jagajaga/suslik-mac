@@ -3,9 +3,13 @@ import SuslikKit
 import SuslikUI
 
 // feature: memory.page
-/// Memory ▸ a screen pushed from the Memory page: Details, a review of one kind of problem, a source's page.
+/// Memory ▸ a screen pushed from the Memory page: Details, what Suslik knows with a subject and a card of it, a review
+/// of one kind of problem, a source's page.
 enum MemoryRoute: Hashable {
   case details
+  case cards
+  case subject(MemoryCards.Subject)
+  case card(MemoryCards.Card)
   case review(String)
 }
 
@@ -21,6 +25,7 @@ struct MemoryScreen: View {
   var openConnections: () -> Void = {}
   @State private var health: GraphHealth?
   @State private var issues: GraphIssues?
+  @State private var cards: MemoryCards?
   @State private var healthProblem: String?
   @State private var cap: CapSheet?
   @State private var setup: MemorySourceList?
@@ -45,9 +50,9 @@ struct MemoryScreen: View {
         let o = overview
         let list = setup ?? feed.sources
         let status = MemoryHome.status(feed.status, setup: list)
-        MemoryHomeTop(status: status, knows: MemoryHome.knows(health, setup: list), openStatus: {
+        MemoryHomeTop(status: status, knows: MemoryHome.knows(health, setup: list, cards: cards), openStatus: {
           if status.opens == .cap, let c = feed.cap { cap = CapSheet(editor: editor(c)) } else { open(.memory(.details)) }
-        }, ask: { asking = true })
+        }, openCards: { open(.memory(.cards)) }, ask: { asking = true })
         VStack(alignment: .leading, spacing: 10) {
           MemoryHeading(MemoryHome.needsHeader)
           MemoryNeeds(MemoryHome.needs(o, setup: list, issues: issues)) { n in
@@ -123,6 +128,9 @@ struct MemoryScreen: View {
     }
     await healthFresh.load({ try await backend.graphHealth() }) { health = $0 }
     if health == nil, let p = healthFresh.problem, !Freshness.text(p).isEmpty { healthProblem = Freshness.text(p) } else { healthProblem = nil }
+    // (as this iPhone kept them first: the row does not change its words a moment after it shows)
+    if cards == nil, backend.keepsAnswers { cards = await CacheRead.only { try await backend.graphCards() }?.value }
+    cards = (try? await CacheRead.reading(into: CacheRead.Log()) { try await backend.graphCards() }) ?? cards
     issues = (try? await CacheRead.reading(into: CacheRead.Log()) { try await backend.graphIssues() }) ?? issues
     setup = (try? await CacheRead.reading(into: CacheRead.Log()) { try await backend.memorySources() }) ?? setup
   }
@@ -168,6 +176,71 @@ struct MemoryDetailsScreen: View {
     .sheet(item: $cap) { c in
       MemoryCapSheet(editor: c.editor, saved: { Task { await feed.refresh(store.backend) } }) { cap = nil }
     }
+  }
+}
+
+// iOS only: the Mac shows the subjects in its detail column (MemoryView.swift); the phone pushes them as a screen.
+// feature: memory.cards
+/// Memory ▸ What Suslik knows on the phone (the shared MemorySubjectsView).
+struct MemorySubjectsScreen: View {
+  let store: Store
+  var open: (MemoryRoute) -> Void = { _ in }
+  @State private var cards: MemoryCards?
+  @State private var fresh = Freshness()
+
+  var body: some View {
+    ScrollView {
+      MemorySubjectsView(cards: cards, problem: fresh.problem.map(Freshness.text)) { open(.subject($0)) }.padding(16)
+    }
+    .background(Color(uiColor: .systemGroupedBackground))
+    .freshness([fresh])
+    .navigationTitle(MemoryCards.title)
+    .refreshable { await load() }
+    .task { await load() }
+  }
+
+  private func load() async {
+    fresh.keeps = store.backend.keepsAnswers
+    await fresh.load({ [backend = store.backend] in try await backend.graphCards() }) { cards = $0 }
+  }
+}
+
+// iOS only: the Mac shows a subject in its detail column (MemoryView.swift); the phone pushes it as a screen.
+/// A subject's cards on the phone (the shared MemorySubjectView), with the phone's own search.
+struct MemorySubjectScreen: View {
+  let subject: MemoryCards.Subject
+  var open: (MemoryRoute) -> Void = { _ in }
+  @State private var search = ""
+
+  var body: some View {
+    ScrollView {
+      VStack(alignment: .leading, spacing: 22) {
+        MemorySubjectView(subject: subject, search: search) { open(.card($0)) }
+      }
+      .padding(16)
+    }
+    .background(Color(uiColor: .systemGroupedBackground))
+    .searchable(text: $search, prompt: "Search cards")
+    .navigationTitle(subject.title)
+  }
+}
+
+// iOS only: the Mac shows a card in its detail column (MemoryView.swift); the phone pushes it as a screen.
+/// One card on the phone (the shared MemoryCardPage). Its name is on the page, whole: a bar would cut a long one.
+struct MemoryCardScreen: View {
+  let card: MemoryCards.Card
+
+  var body: some View {
+    ScrollView {
+      VStack(alignment: .leading, spacing: 22) {
+        MemoryCardPage(card: card, follow: { link in if let u = URL(string: link) { Platform.open(u) } })
+      }
+      .frame(maxWidth: .infinity, alignment: .leading)
+      .padding(16)
+    }
+    .background(Color(uiColor: .systemGroupedBackground))
+    .navigationTitle("")
+    .navigationBarTitleDisplayMode(.inline)
   }
 }
 

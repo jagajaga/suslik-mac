@@ -3,19 +3,25 @@ import SuslikKit
 import SuslikUI
 
 // feature: memory.page
-/// The Memory page's parts, in its list column: the page itself, each kind of problem to review, and Details.
+/// The Memory page's parts, in its list column: the page itself, what Suslik knows, each kind of problem to review, and
+/// Details. A subject of what it knows and one card open from there, under the same row.
 enum MemoryPart: Hashable, Identifiable {
-  case overview, details
+  case overview, details, cards
   case review(String)
+  case subject(String)
+  case card(String)
 
   var id: String { rawValue }
 
-  /// "overview", "details", "review-<kind>": a link's part (memory:<part>). The old parts (import, sources, health)
+  /// "overview", "details", "cards", "cards-<subject>", "card-<id>", "review-<kind>": a link's part (memory:<part>). The old parts (import, sources, health)
   /// are the page itself now.
   init?(rawValue: String) {
     switch rawValue {
     case "overview", "import", "sources", "health": self = .overview
     case "details": self = .details
+    case "cards": self = .cards
+    case let s where s.hasPrefix("cards-"): self = .subject(String(s.dropFirst(6)))
+    case let s where s.hasPrefix("card-"): self = .card(String(s.dropFirst(5)))
     default:
       guard rawValue.hasPrefix("review-"), case let k = String(rawValue.dropFirst(7)), MemoryHome.reviewKinds.contains(k) else { return nil }
       self = .review(k)
@@ -26,13 +32,25 @@ enum MemoryPart: Hashable, Identifiable {
     switch self {
     case .overview: "overview"
     case .details: "details"
+    case .cards: "cards"
+    case .subject(let s): "cards-\(s)"
+    case .card(let c): "card-\(c)"
     case .review(let k): "review-\(k)"
+    }
+  }
+
+  /// The list's row it is under.
+  var row: MemoryPart {
+    switch self {
+    case .subject, .card: .cards
+    default: self
     }
   }
 
   var title: String {
     switch self {
     case .overview: String(localized: "Memory")
+    case .cards, .subject, .card: MemoryCards.title
     case .details: MemoryHome.detailsTitle
     case .review(let k): MemoryHome.reviewTitle(k)
     }
@@ -41,6 +59,7 @@ enum MemoryPart: Hashable, Identifiable {
   var icon: String {
     switch self {
     case .overview: "brain"
+    case .cards, .subject, .card: "square.stack"
     case .details: "chart.bar"
     case .review(let k): MemoryRow.needSymbol(k)
     }
@@ -69,22 +88,27 @@ extension Sections {
     await graphs.checkAvailable()
     var round = 0
     while !Task.isCancelled {
-      if graphs.available == true { await graphs.loadHealth(force: round > 0, issues: true) }
+      if graphs.available == true {
+        let again = round > 0
+        async let cards: Void = graphs.loadCards(force: again)
+        await graphs.loadHealth(force: again, issues: true)
+        await cards
+      }
       round += 1
       try? await Task.sleep(for: .seconds(300))
     }
   }
 }
 
-/// Memory's list column: the page, a row for each kind of problem he has to answer (with its count), and Details.
+/// Memory's list column: the page, what Suslik knows (where the server has cards), a row for each kind of problem he has to answer (with its count), and Details.
 struct MemoryList: View {
   @Bindable var sections: Sections
   private var feed: MemoryImportFeed { .shared }
 
   var body: some View {
     let needs = sections.memoryNeeds
-    let parts = MemoryList.parts(needs)
-    List(selection: Binding<MemoryPart?>(get: { sections.memoryPart ?? .overview }, set: { if let p = $0 { sections.memoryPart = p } })) {
+    let parts = MemoryList.parts(needs, cards: sections.graphs.cards.value)
+    List(selection: Binding<MemoryPart?>(get: { (sections.memoryPart ?? .overview).row }, set: { if let p = $0 { sections.memoryPart = p } })) {
       Section {
         ForEach(parts) { p in
           SectionListRow(title: p.title, summary: summary(p, needs), icon: p.icon, count: MemoryList.count(p, needs), probe: "memory list \(p.rawValue)")
@@ -98,8 +122,8 @@ struct MemoryList: View {
       help: String(localized: "Settings ▸ Connections: the accounts Suslik signs in to")) { MemoryPage.openConnections() })
   }
 
-  static func parts(_ needs: [MemoryHome.Need]) -> [MemoryPart] {
-    [.overview] + needs.filter(\.isReview).map { .review($0.kind) } + [.details]
+  static func parts(_ needs: [MemoryHome.Need], cards: MemoryCards? = nil) -> [MemoryPart] {
+    [.overview] + (cards?.summary == nil ? [] : [.cards]) + needs.filter(\.isReview).map { .review($0.kind) } + [.details]
   }
 
   /// A review part's count of problems; the page's own, the sources that need him.
@@ -107,7 +131,7 @@ struct MemoryList: View {
     switch p {
     case .overview: needs.filter { !$0.isReview }.count
     case .review(let k): needs.first { $0.kind == k }?.count ?? 0
-    case .details: 0
+    case .cards, .subject, .card, .details: 0
     }
   }
 
@@ -115,6 +139,7 @@ struct MemoryList: View {
     switch p {
     case .overview: MemoryHome.status(feed.status, setup: feed.sources).title
     case .review(let k): needs.first { $0.kind == k }?.title ?? ""
+    case .cards, .subject, .card: sections.graphs.cards.value?.summary ?? ""
     case .details: MemoryHome.detailsHint
     }
   }
@@ -133,6 +158,8 @@ struct MemoryPage: View {
   @State private var asking = false
   /// The page's height: a source's sheet fits in the window.
   @State private var viewport: CGFloat = 700
+  /// What the cards of the subject on screen are searched for. feature: memory.cards
+  @State private var search = ""
   /// The review part on screen (one kind of problem), made when it is picked.
   @State private var review: MemoryReviewModel?
   /// The import reads live while the page is open and the app is not in the background.
@@ -146,11 +173,16 @@ struct MemoryPage: View {
 
   var body: some View {
     let part = sections.memoryPart ?? .overview
+    ScrollViewReader { proxy in page(part, proxy) }
+  }
+
+  private func page(_ part: MemoryPart, _ proxy: ScrollViewProxy) -> some View {
     DetailScroll {
       VStack(alignment: .leading, spacing: Self.spacing) {
         switch part {
         case .overview: overview
         case .details: details
+        case .cards, .subject, .card: cards(part)
         case .review:
           if let review { MemoryReviewView(model: review, ask: { p in Task { await graphs.ask(p) } }, follow: { Sections.follow($0) }) }
           else { ProgressView().frame(maxWidth: .infinity, alignment: .leading) }
@@ -161,6 +193,12 @@ struct MemoryPage: View {
       .frame(maxWidth: .infinity)
     }
     .contentMargins(.top, 20, for: .scrollContent)
+    // Each part from its top; back from a card, its subject where he left it.
+    .id(part)
+    .onChange(of: part) { old, new in
+      if case .card(let id) = old, case .subject = new { Task { proxy.scrollTo(id, anchor: .center) } }
+      if new.row != .cards || new == .cards { search = "" }
+    }
     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { viewport = $0 }
     .task(id: part) {
       guard case .review(let k) = part, review?.kind != k else { return }
@@ -204,7 +242,11 @@ struct MemoryPage: View {
       // Both at once: data health does not wait for the import's status (offline it waited out its time limit first).
       // feature: offline.cache
       async let status: Void = feed.refresh(sections.backend)
-      if graphs.available == true { await graphs.loadHealth(issues: true) }
+      if graphs.available == true {
+        async let cards: Void = graphs.loadCards()
+        await graphs.loadHealth(issues: true)
+        await cards
+      }
       await status
     }
     .task(id: phase == .background) {
@@ -227,10 +269,10 @@ struct MemoryPage: View {
         if feed.connections != nil { Button("Open Connections…") { Self.openConnections() } }
       }
     } else {
-      MemoryHomeTop(status: status, knows: MemoryHome.knows(graphs.health.value, setup: feed.sources), openStatus: {
+      MemoryHomeTop(status: status, knows: MemoryHome.knows(graphs.health.value, setup: feed.sources, cards: graphs.cards.value), openStatus: {
         if status.opens == .cap, let cap = feed.cap { capEditor = Self.editor(cap, backend: sections.backend) }
         else { sections.memoryPart = .details }
-      }, ask: { asking = true })
+      }, openCards: { sections.memoryPart = .cards }, ask: { asking = true })
       VStack(alignment: .leading, spacing: 10) {
         MemoryHeading(MemoryHome.needsHeader)
         MemoryNeeds(sections.memoryNeeds) { n in
@@ -250,6 +292,32 @@ struct MemoryPage: View {
       }
       MemoryDetailsRow { sections.memoryPart = .details }
     }
+  }
+
+  // MARK: what Suslik knows
+
+  // feature: memory.cards
+  /// The subjects, one subject's cards, or one card. One that is gone since shows what it was in.
+  @ViewBuilder private func cards(_ part: MemoryPart) -> some View {
+    let all = graphs.cards.value
+    if case .card(let id) = part, let (s, c) = all?.find(card: id) {
+      back(to: .subject(s.id))
+      MemoryCardPage(card: c, follow: { Sections.follow($0) })
+    } else if case .subject(let id) = part, let s = all?.subject(id) {
+      back(to: .cards)
+      MemoryHeading(s.title)
+      SearchField(text: $search, prompt: String(localized: "Search cards")).frame(maxWidth: 320)
+      MemorySubjectView(subject: s, search: search) { sections.memoryPart = .card($0.id) }
+    } else {
+      MemoryHeading(MemoryCards.title)
+      MemorySubjectsView(cards: all, problem: graphs.cards.problem?.words) { sections.memoryPart = .subject($0.id) }
+    }
+  }
+
+  private func back(to part: MemoryPart) -> some View {
+    Button { sections.memoryPart = part } label: { Label("Back", systemImage: "chevron.left") }
+      .buttonStyle(.borderless)
+      .keyboardShortcut("[", modifiers: .command)
   }
 
   // MARK: Details

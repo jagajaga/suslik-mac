@@ -60,13 +60,14 @@ import Testing
     #expect(p("suslik://skill/mail?at=5")?.showTarget == "skill:mail:5")
     #expect(p("suslik://memory")?.showTarget == "memory")
     #expect(p("suslik://memory/review/bad_date")?.showTarget == "memory:review-bad_date")
+    #expect(p("suslik://memory/cards")?.showTarget == "memory:cards")
     #expect(SuslikLink(string: "suslik://memory")?.showTarget == "memory")
   }
 
   @Test func roundTrips() {
     let links: [DeepLink] = [.chats, .chat(id: 3, message: 9), .meeting(id: "rec 1", tab: nil), .person(id: "p_1", tab: "notes"),
                              .note(path: "People/Анна Каренина.md"), .skill(name: "x.y", at: nil), .map(person: nil, meeting: "r"),
-                             .inbox(id: "n1"), .favourites, .memory(), .memory(part: "details"), .memory(part: "review/duplicate"), .settings(page: "storage"), .people(page: nil), .notes, .meetings,
+                             .inbox(id: "n1"), .favourites, .memory(), .memory(part: "details"), .memory(part: "cards"), .memory(part: "review/duplicate"), .settings(page: "storage"), .people(page: nil), .notes, .meetings,
                              .workspace(path: "research/c++ & notes #2 100%.md"), .note(path: "../../../home/node/.openclaw/workspace/a b.md")]
     for l in links { #expect(DeepLink(l.url) == l, "\(l.url)") }
   }

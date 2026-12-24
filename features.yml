@@ -1193,6 +1193,14 @@ features:
     notes: "GET /api/v1/memory-import, GET /api/v1/connect (history, needs), GET /api/v1/graphs/health; badge: a paused import, a missing key or a stale source"
     android_notes: "Telegram X's left drawer: Memory"
     mac_notes: "sidebar, Suslik section: Memory"
+  - id: memory.cards
+    title: "Memory: what Suslik knows, card by card: a subject, its cards (now, ended, not his), and a card with the messages that show it"
+    android: missing
+    mac: done
+    ios: done
+    gateway: "GET /api/v1/graphs/cards"
+    notes: "GET /api/v1/graphs/cards; no row where the server has no cards"
+    android_deferred: "jagajaga/suslik-android#93 Android: Memory: what Suslik knows, card by card"
   - id: memory.sources
     title: "Memory: a Data health source's page: feed it into memory or pause it, its backup on or paused, back up or feed now, why it is behind with the fix, its sign-in"
     android: done
@@ -1427,6 +1435,7 @@ gateway_internal:
   - "GET /.well-known/assetlinks.json"  # Android's app links verification, read by the system
   - "GET /pair"  # the setup link opened in a browser (pair-page.js), not by the apps
   - "* /internal/*"  # loopback admin API and the bot listener: never reachable from the apps
+  - "GET /oauth/mcp/callback"  # the phone browser returns here after the owner approves MCP access
   - "GET /api/v1/connect/google/callback"  # the browser's redirect after Google's consent
   - "GET /api/v1/connect/google/from-setup"  # the setup page's one-time "Sign in with Google" link, opened in a browser
   - "GET /api/v1/connect/oauth/callback"  # the browser's redirect after an add-on's OAuth consent

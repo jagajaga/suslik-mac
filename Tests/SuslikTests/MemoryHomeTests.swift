@@ -63,6 +63,18 @@ import Testing
     return (o, setup, health, issues)
   }
 
+  // feature: memory.cards
+  /// With cards the row says how many and about what, and opens them; without, it is the row it was.
+  @Test func whatItKnowsIsItsCardsWhereTheServerHasThem() async throws {
+    let (_, setup, health, _) = try await Self.demo()
+    let cards = try await DemoBackend(wordDelay: 0).graphCards()
+    let with = try #require(MemoryHome.knows(health, setup: setup, cards: cards))
+    #expect(with == .init(title: "What Suslik knows", from: "14 cards: vehicles, home, work, languages, travel and holidays", cards: true))
+    let without = MemoryHome.knows(health, setup: setup)
+    #expect(without != nil && without?.cards == false)
+    #expect(MemoryHome.knows(health, setup: setup, cards: MemoryCards(subjects: [])) == without)
+  }
+
   @Test func needsAreOnlyWhatHeCanActOn() async throws {
     let (o, setup, _, issues) = try await Self.demo()
     let needs = MemoryHome.needs(o, setup: setup, issues: issues)

@@ -90,10 +90,13 @@ public enum MemoryHome {
   public struct Knows: Equatable, Sendable {
     public var title: String
     public var from: String?
+    /// It opens the cards (feature: memory.cards), not Details.
+    public var cards = false
   }
 
-  /// "612 people · 64,905 facts" and "From Telegram, WhatsApp and Gmail"; nil when the server says neither number.
-  public static func knows(_ h: GraphHealth?, setup: MemorySourceList?) -> Knows? {
+  /// "What Suslik knows" and "34 cards: vehicles, home, work" from a server that has cards; without them "612 people · 64,905 facts" and "From Telegram, WhatsApp and Gmail"; nil when the server says neither number.
+  public static func knows(_ h: GraphHealth?, setup: MemorySourceList?, cards: MemoryCards? = nil) -> Knows? {
+    if let line = cards?.summary { return Knows(title: MemoryCards.title, from: line, cards: true) }
     var parts: [String] = []
     if let n = h?.registry?["active"] { parts.append(count(n, "person", "people")) }
     if let n = h?.totals["facts"] { parts.append(count(n, "fact", "facts")) }

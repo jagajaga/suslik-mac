@@ -88,6 +88,7 @@ POST /api/v1/folders/rebuild                         # ChatsScreen.swift folder 
 POST /api/v1/folders/suggestions/:id/accept          # ChatsScreen.swift -> FoldersUI.swift FolderSuggestionBanner -> Store.decide; SuggestionsScreen.swift swipe, Select, SuggestionsUI.swift DecisionBar
 POST /api/v1/folders/suggestions/:id/dismiss         # ChatsScreen.swift -> FoldersUI.swift FolderSuggestionBanner -> Store.decide; SuggestionsScreen.swift swipe, Select, SuggestionsUI.swift DecisionBar
 GET /api/v1/graphs                                   # GraphsScreen.swift:228
+GET /api/v1/graphs/cards                             # MemoryScreen.swift MemoryScreen.loadHealth, MemorySubjectsScreen (Sources/SuslikKit/Sections/MemoryCards.swift)
 POST /api/v1/graphs/facts/:uuid/:action              # MemoryScreen.swift:174 -> MemoryReviewView -> MemoryReview.swift:80 graphFix (path from the server issue)
 GET /api/v1/graphs/health                            # MemoryScreen.swift:111, MemoryScreen.swift:155
 GET /api/v1/graphs/issues                            # MemoryScreen.swift:114; MemoryScreen.swift:174 -> MemoryReviewView (MemoryReview.swift:41)
