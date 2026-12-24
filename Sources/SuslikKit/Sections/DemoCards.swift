@@ -43,7 +43,7 @@ enum DemoCards {
              why: "You wrote that it was sold and that the neighbour came for it.", quotes: [quote("The boat is gone, he came with a trailer this morning.", "You", "2023-08-19 11:02")]),
         card("demo-van", "Blue van", status: "ended", text: "Rented for the move, returned a week later.", since: "March 2023", until: "March 2023",
              quotes: [quote("Van is back with the rental place, no scratches", "You", "2023-03-27 18:55")]),
-        card("demo-tram", "Vintage tram", status: "not_his", text: "It belongs to the transport museum; you helped at its open day.",
+        card("demo-tram", "Vintage tram", status: "not_his", text: "It belongs to the transport museum; you helped at its open day.", sure: "",
              quotes: [quote("Our tram needs two more volunteers on Saturday", "Maya Lindgren", "2025-05-08 10:10")]),
       ]),
       subject("Home", [
