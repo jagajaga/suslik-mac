@@ -169,6 +169,28 @@ import Testing
     }
   }
 
+  /// A card opens at its top, however far down its subject he was; Back shows the subject where he left it.
+  @Test func backFromACardIsWhereHeLeftTheSubject() async throws {
+    let (_, sections) = await Self.demo()
+    await sections.graphs.loadCards()
+    sections.memoryPart = .subject("vehicles")
+    _ = NSApplication.shared
+    let size = NSSize(width: 560, height: 260)
+    let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless], backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    defer { window.close() }
+    let host = NSHostingView(rootView: MemoryPage(sections: sections).environment(sections).frame(width: size.width, height: size.height))
+    window.contentView = host
+    func scroll(_ v: NSView) -> NSScrollView? { (v as? NSScrollView) ?? v.subviews.lazy.compactMap(scroll).first }
+    func offset() -> CGFloat? { host.layoutSubtreeIfNeeded(); return scroll(host)?.contentView.bounds.minY }
+    await until("the subject") { (scroll(host)?.documentView?.frame.height ?? 0) > 400 }
+    let top = try #require(offset())
+    sections.memoryPart = .card("demo-tram")   // the last one, far below this window's height
+    await until("the card, from its top") { (scroll(host)?.documentView?.frame.height ?? 999) < 400 && abs((offset() ?? 99) - top) < 2 }
+    sections.memoryPart = .subject("vehicles")
+    await until("the subject where he left it") { (offset() ?? 0) > top + 100 }
+  }
+
   /// Your Cap…'s sheet (feature: memory.page) draws its words in both modes, light and dark: the choice, and the time
   /// left now and at the new cap.
   @Test func theCapSheetDrawsItsWords() async throws {

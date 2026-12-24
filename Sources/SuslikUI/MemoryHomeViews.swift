@@ -4,8 +4,8 @@ import SuslikKit
 // feature: memory.page
 /// The one row of the Memory page, its Details and its review screens (Mac and iPhone alike): a symbol in its colour,
 /// a title over its lines (wrapped, never cut, unless the row says how many lines it shows), an optional bar, a quiet
-/// word at its end, and a chevron when a click opens something. A row without a symbol starts at the card's edge. Every
-/// row on these screens is this one; none draws its own (MemoryHomeGuardTests).
+/// word after its title, and a chevron when a click opens something. A row without a symbol starts at the card's edge.
+/// Every row on these screens is this one; none draws its own (MemoryHomeGuardTests).
 public struct MemoryRow: View {
   public var symbol: String?
   public var tint: Color
@@ -13,7 +13,7 @@ public struct MemoryRow: View {
   public var detail: String?
   /// The most lines of the detail (nil: all of it).
   public var detailLines: Int?
-  /// A quiet word at the row's end ("Likely").
+  /// A quiet word at the end of the title's line ("Likely").
   public var note: String?
   public var bar: Double?
   public var opens = false
@@ -32,11 +32,17 @@ public struct MemoryRow: View {
           .accessibilityHidden(true)
       }
       VStack(alignment: .leading, spacing: 3) {
-        Text(title)
-          .font(.body.weight(.medium))
-          .foregroundStyle(titleTone == .bad ? SecretsBadge.badText : Color.primary)
-          .fixedSize(horizontal: false, vertical: true)
-          .contrastProbe("\(probe) title")
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+          Text(title)
+            .font(.body.weight(.medium))
+            .foregroundStyle(titleTone == .bad ? SecretsBadge.badText : Color.primary)
+            .fixedSize(horizontal: false, vertical: true)
+            .contrastProbe("\(probe) title")
+          if let note {
+            Spacer(minLength: 0)
+            Text(note).font(.callout).foregroundStyle(SecretsBadge.quietText).lineLimit(1).fixedSize().contrastProbe("\(probe) note")
+          }
+        }
         if let bar { ProgressView(value: bar).progressViewStyle(.linear).padding(.vertical, 2) }
         if let detail, !detail.isEmpty {
           Text(detail)
@@ -48,10 +54,6 @@ public struct MemoryRow: View {
         }
       }
       Spacer(minLength: 4)
-      if let note {
-        Text(note).font(.callout).foregroundStyle(SecretsBadge.quietText).lineLimit(1).fixedSize().padding(.top, 1)
-          .contrastProbe("\(probe) note")
-      }
       if opens {
         Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary).padding(.top, 6)
           .accessibilityHidden(true)

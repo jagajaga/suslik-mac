@@ -195,7 +195,6 @@ struct MemorySubjectsScreen: View {
     .background(Color(uiColor: .systemGroupedBackground))
     .freshness([fresh])
     .navigationTitle(MemoryCards.title)
-    .navigationBarTitleDisplayMode(.inline)
     .refreshable { await load() }
     .task { await load() }
   }
@@ -223,7 +222,6 @@ struct MemorySubjectScreen: View {
     .background(Color(uiColor: .systemGroupedBackground))
     .searchable(text: $search, prompt: "Search cards")
     .navigationTitle(subject.title)
-    .navigationBarTitleDisplayMode(.inline)
   }
 }
 
