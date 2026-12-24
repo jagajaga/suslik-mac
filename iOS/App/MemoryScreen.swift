@@ -228,14 +228,14 @@ struct MemorySubjectScreen: View {
 }
 
 // iOS only: the Mac shows a card in its detail column (MemoryView.swift); the phone pushes it as a screen.
-/// One card on the phone (the shared MemoryCardView). Its name is on the page, whole: a bar would cut a long one.
+/// One card on the phone (the shared MemoryCardPage). Its name is on the page, whole: a bar would cut a long one.
 struct MemoryCardScreen: View {
   let card: MemoryCards.Card
 
   var body: some View {
     ScrollView {
       VStack(alignment: .leading, spacing: 22) {
-        MemoryCardView(card: card, follow: { link in if let u = URL(string: link) { Platform.open(u) } })
+        MemoryCardPage(card: card, follow: { link in if let u = URL(string: link) { Platform.open(u) } })
       }
       .frame(maxWidth: .infinity, alignment: .leading)
       .padding(16)

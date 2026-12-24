@@ -302,7 +302,7 @@ struct MemoryPage: View {
     let all = graphs.cards.value
     if case .card(let id) = part, let (s, c) = all?.find(card: id) {
       back(to: .subject(s.id))
-      MemoryCardView(card: c, follow: { Sections.follow($0) })
+      MemoryCardPage(card: c, follow: { Sections.follow($0) })
     } else if case .subject(let id) = part, let s = all?.subject(id) {
       back(to: .cards)
       MemoryHeading(s.title)

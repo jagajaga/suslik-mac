@@ -58,7 +58,7 @@ public struct MemorySubjectView: View {
 
 /// One card: its name and other names, what is known in full, since and until when, how sure and why, and the messages
 /// that show it, each opening where it was written.
-public struct MemoryCardView: View {
+public struct MemoryCardPage: View {
   public let card: MemoryCards.Card
   /// Opens a message's suslik:// link.
   public var follow: (String) -> Void
