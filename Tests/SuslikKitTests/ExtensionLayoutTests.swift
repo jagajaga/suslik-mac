@@ -385,3 +385,66 @@ import Testing
     for (m, e) in signed { #expect(e.state == .connected && e.on && e.accounts.count == max(1, m.accounts.count), "\(e.id)") }
   }
 }
+
+/// Dropbox: signed in with the copying tool's own client, whose answer comes to this device (feature: connect.extensions).
+@MainActor @Suite struct CaughtSignInTests {
+  /// The server with Dropbox alone: it gives the page, takes the answer once and connects it.
+  final class Server: SectionsBackend, @unchecked Sendable {
+    private let lock = NSLock()
+    private var _sent: [String] = []
+    private var _login = false
+    var sent: [String] { lock.withLock { _sent } }
+
+    private func row() -> [String: Any] {
+      let login = lock.withLock { _login }
+      var signin: [String: Any] = ["ways": [["kind": "oauth2", "client": "rclone", "label": "Sign in to Dropbox", "steps": [], "fields": []] as [String: Any]]]
+      if login {
+        signin["login"] = ["kind": "oauth2", "state": "open_url", "detail": "Allow it", "fields": [], "url": "https://www.dropbox.com/oauth2/authorize?state=s1",
+                           "catch": ["http://localhost:53682/"], "input": ["name": "redirect", "label": "The address", "secret": true] as [String: Any]] as [String: Any]
+      }
+      return ["id": "dropbox-files", "title": "Dropbox", "blurb": "Reads it.", "source": "builtin", "facets": ["tools"], "state": login ? "connecting" : "off",
+              "detail": "", "on": false, "needs": [], "signin": signin, "accounts": [], "stores": [], "runs": [], "settings": [], "actions": ["signin"]]
+    }
+
+    func sectionsData(_ method: String, _ path: String, query: [URLQueryItem], body: Data?) async throws -> Data {
+      if path == "api/v1/connect" { return try JSONSerialization.data(withJSONObject: ["connections": [], "extensions": [row()]] as [String: Any]) }
+      let what = body.map { String(decoding: $0, as: UTF8.self) } ?? ""
+      if path.hasSuffix("/signin") { lock.withLock { _login = method == "POST" } }
+      if path.hasSuffix("/signin/input") { lock.withLock { _login = false; _sent.append(what.replacingOccurrences(of: "\\/", with: "/")) } }
+      return try JSONSerialization.data(withJSONObject: method == "DELETE" ? ["ways": []] : row())
+    }
+  }
+
+  static func sheet(_ server: Server, port: UInt16) async throws -> ExtensionSheetModel {
+    let m = ConnectionsModel(backend: server, fast: 60, slow: 60)
+    await m.load()
+    return ExtensionSheetModel(id: "dropbox-files", connections: m, demo: false, catchPort: port)
+  }
+
+  @Test func theAnswerIsCaughtHereAndSentOnce() async throws {
+    let server = Server(), port = BackupCopiesTests.testPort()
+    let s = try await Self.sheet(server, port: port)
+    let way = try #require(s.current?.ways.first)
+    #expect(way.catches && !way.ownerClient)
+    await s.catchSignIn(way) { url in
+      #expect(url.host() == "www.dropbox.com")
+      Task {
+        _ = await BackupCopiesTests.get("http://127.0.0.1:\(port)/?state=other&code=old")
+        _ = await BackupCopiesTests.get("http://127.0.0.1:\(port)/?state=s1&code=c1")
+      }
+    }
+    for _ in 0..<200 where server.sent.isEmpty { try await Task.sleep(for: .milliseconds(20)) }
+    #expect(server.sent.count == 1 && server.sent[0].contains("http://127.0.0.1:53682/?state=s1&code=c1"))
+    #expect(await BackupCopiesTests.get("http://127.0.0.1:\(port)/?state=s1&code=c2").0 == 0, "nothing listens after it")
+  }
+
+  @Test func aTakenPortSaysSoAndOpensNothing() async throws {
+    let port = BackupCopiesTests.testPort()
+    let squatter = try #require(CopyCatcher.listen(v6: false, port: port))
+    defer { close(squatter) }
+    let s = try await Self.sheet(Server(), port: port)
+    var opened = false
+    await s.catchSignIn(try #require(s.current?.ways.first)) { _ in opened = true }
+    #expect(!opened && s.failure == CopyPart.portBusy && s.current?.login == nil)
+  }
+}

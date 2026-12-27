@@ -326,12 +326,15 @@ public final class ExtensionSheetModel {
   /// The demo: no browser, no web page and no listener; the demo server finishes by itself.
   @ObservationIgnored public let demo: Bool
   @ObservationIgnored private var loopback: LoopbackListener?
+  @ObservationIgnored private var catcher: CopyCatcher?
+  @ObservationIgnored private let catchPort: UInt16
   /// The iPhone's sign-in window for the owner client's sign-in (guidedSignIn), and whether it is open.
   @ObservationIgnored private var window: SignInWindow?
   @ObservationIgnored private var windowOpen = false
   @ObservationIgnored private var waiting: Task<Void, Never>?
 
-  public init(id: String, connections: ConnectionsModel, demo: Bool) {
+  public init(id: String, connections: ConnectionsModel, demo: Bool, catchPort: UInt16 = CopyCatch.port) {
+    self.catchPort = catchPort
     self.id = id; self.connections = connections; self.demo = demo
   }
 
@@ -532,9 +535,37 @@ public final class ExtensionSheetModel {
     }
   }
 
+  /// A sign-in with the copying tool's own client (Dropbox): this device listens where the service sends the browser,
+  /// as for a backup copy, and hands what came to the server, which connects it. Nothing opens while another program
+  /// holds the port. [window]: the iPhone's sign-in window, as in `guidedSignIn`.
+  public func catchSignIn(_ way: SignIn.Way, window: SignInWindow? = nil, open: @escaping @MainActor (URL) -> Void) async {
+    stopListening()
+    guard !demo else { await signIn(way, open: open); return }
+    let id = id, backend = backend
+    let expected = ExpectedState()
+    let c = CopyCatcher(port: catchPort) { expected.value }
+    do { try await c.start() } catch {
+      failure = CopyPart.portBusy
+      return
+    }
+    catcher = c
+    guard let e = await call(ExtensionLayout.key(way), way: way, { try await backend.startExtensionSignIn(id, way: way.wire) }),
+          let url = e.login?.url, let state = CopyCatch.state(of: url) else { stopListening(); return }
+    expected.value = state
+    self.window = window
+    openPage(url, fallback: open)
+    waiting = Task { [weak self] in
+      let answer = await c.redirect()
+      guard let self, !Task.isCancelled else { return }
+      self.waiting = nil
+      self.stopListening()
+      if let answer { await self.sendInput(["redirect": answer]) } else { await self.cancel() }
+    }
+  }
+
   /// Open the Page Again: in the sign-in window while this device listens and has one, else in the browser.
   public func reopenPage(_ url: URL, fallback: @escaping @MainActor (URL) -> Void) {
-    guard loopback != nil, window != nil else { fallback(url); return }
+    guard loopback != nil || catcher != nil, window != nil else { fallback(url); return }
     closeWindow()
     openPage(url, fallback: fallback)
   }
@@ -547,6 +578,7 @@ public final class ExtensionSheetModel {
       guard let self, self.windowOpen else { return }
       self.windowOpen = false
       self.loopback?.stop()
+      self.catcher?.stop()
     }
   }
 
@@ -562,6 +594,8 @@ public final class ExtensionSheetModel {
     waiting = nil
     loopback?.stop()
     loopback = nil
+    catcher?.stop()
+    catcher = nil
   }
 
   /// The sheet went away: no listener stays behind (the server's sign-in goes on until it times out or is cancelled).

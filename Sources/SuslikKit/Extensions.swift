@@ -129,6 +129,9 @@ public struct SignIn: Hashable, Sendable {
     public var keys: [String]
     /// oauth2: the guided setup of the owner's own client, then a sign-in per account.
     public var ownerClient: Bool
+    /// oauth2 with the copying tool's own client (Dropbox): the answer comes to this device, at the address a backup
+    /// copy's does (CopyCatcher).
+    public var catches: Bool
     /// oauth2 with the owner's client: its setup checks, in order (POST …/signin/setup/:name).
     public var checks: [Check]
     /// embedded-web: the page its web view opens (https only) and the cookie it waits for; nil when the server sends
@@ -138,9 +141,9 @@ public struct SignIn: Hashable, Sendable {
     public var id: String { wire + "|" + label }
 
     public init(kind: Kind, wire: String? = nil, label: String = "", steps: [String] = [], fields: [MoreConnector.Field] = [],
-                keys: [String] = [], ownerClient: Bool = false, checks: [Check] = [], url: URL? = nil, cookie: String? = nil) {
+                keys: [String] = [], ownerClient: Bool = false, catches: Bool = false, checks: [Check] = [], url: URL? = nil, cookie: String? = nil) {
       self.kind = kind; self.wire = wire ?? kind.rawValue; self.label = label; self.steps = steps; self.fields = fields
-      self.keys = keys; self.ownerClient = ownerClient; self.checks = checks
+      self.keys = keys; self.ownerClient = ownerClient; self.catches = catches; self.checks = checks
       self.url = url.flatMap { $0.scheme == "https" && $0.host() != nil ? $0 : nil }
       self.cookie = cookie.flatMap { $0.range(of: "^[A-Za-z0-9._-]{1,64}$", options: .regularExpression) != nil ? $0 : nil }
     }
@@ -148,7 +151,7 @@ public struct SignIn: Hashable, Sendable {
     init(_ j: J) {
       self.init(kind: .of(j["kind"].str), wire: j["kind"].string, label: j["label"].string, steps: j["steps"].array.compactMap(\.str),
                 fields: j["fields"].array.compactMap(MoreConnector.Field.init), keys: j["keys"].array.compactMap(\.str),
-                ownerClient: j["client"].string == "owner", checks: j["checks"].array.compactMap(Check.init),
+                ownerClient: j["client"].string == "owner", catches: j["client"].string == "rclone", checks: j["checks"].array.compactMap(Check.init),
                 url: j["url"].str.flatMap(URL.init(string:)), cookie: j["cookie"].str)
     }
   }
