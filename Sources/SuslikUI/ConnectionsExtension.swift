@@ -342,7 +342,13 @@ public struct ExtensionSheet: View {
     } else {
       if !way.steps.isEmpty { ConnectSteps(steps: way.steps, probe: "ext step") }
       Button {
-        Task { await model.signIn(way) { Platform.open($0) } }
+        Task {
+          if way.catches {
+            await model.catchSignIn(way, window: SignInBrowser.window()) { Platform.open($0) }
+          } else {
+            await model.signIn(way) { Platform.open($0) }
+          }
+        }
       } label: {
         Label(way.label.isEmpty ? String(localized: "Sign In") : way.label, systemImage: "arrow.up.forward.app")
       }
