@@ -397,21 +397,23 @@ import Testing
 
     private func row() -> [String: Any] {
       let login = lock.withLock { _login }
-      var signin: [String: Any] = ["ways": [["kind": "oauth2", "client": "rclone", "label": "Sign in to Dropbox", "steps": [], "fields": []] as [String: Any]]]
+      var signin: [String: Any] = ["ways": [["kind": "oauth2", "client": "rclone", "label": "Sign in to Dropbox", "steps": [String](), "fields": [String]()] as [String: Any]]]
       if login {
-        signin["login"] = ["kind": "oauth2", "state": "open_url", "detail": "Allow it", "fields": [], "url": "https://www.dropbox.com/oauth2/authorize?state=s1",
+        signin["login"] = ["kind": "oauth2", "state": "open_url", "detail": "Allow it", "fields": [String](), "url": "https://www.dropbox.com/oauth2/authorize?state=s1",
                            "catch": ["http://localhost:53682/"], "input": ["name": "redirect", "label": "The address", "secret": true] as [String: Any]] as [String: Any]
       }
+      let none = [String]()
       return ["id": "dropbox-files", "title": "Dropbox", "blurb": "Reads it.", "source": "builtin", "facets": ["tools"], "state": login ? "connecting" : "off",
-              "detail": "", "on": false, "needs": [], "signin": signin, "accounts": [], "stores": [], "runs": [], "settings": [], "actions": ["signin"]]
+              "detail": "", "on": false, "needs": none, "signin": signin, "accounts": none, "stores": none, "runs": none, "settings": none, "actions": ["signin"]]
     }
 
     func sectionsData(_ method: String, _ path: String, query: [URLQueryItem], body: Data?) async throws -> Data {
-      if path == "api/v1/connect" { return try JSONSerialization.data(withJSONObject: ["connections": [], "extensions": [row()]] as [String: Any]) }
+      if path == "api/v1/connect" { return try JSONSerialization.data(withJSONObject: ["connections": [Any](), "extensions": [row()]] as [String: Any]) }
       let what = body.map { String(decoding: $0, as: UTF8.self) } ?? ""
       if path.hasSuffix("/signin") { lock.withLock { _login = method == "POST" } }
       if path.hasSuffix("/signin/input") { lock.withLock { _login = false; _sent.append(what.replacingOccurrences(of: "\\/", with: "/")) } }
-      return try JSONSerialization.data(withJSONObject: method == "DELETE" ? ["ways": []] : row())
+      let answer: [String: Any] = method == "DELETE" ? ["ways": [Any]()] : row()
+      return try JSONSerialization.data(withJSONObject: answer)
     }
   }
 
