@@ -18,7 +18,8 @@ jobs:
     runs-on: [self-hosted, suslik-pr]
     # Self-hosted: the owner's repo and branches only, never a fork's pull request (scripts/check_workflows.py).
     if: github.repository_owner == 'jagajaga' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
-    timeout-minutes: 45
+    # About 90 screens, twice on each of two phones, at some 8 s each: 45 minutes stopped being enough on 2026-12-20.
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v7
       - name: Build directory (kept on this runner)
