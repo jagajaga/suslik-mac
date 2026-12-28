@@ -95,8 +95,6 @@ final class WidgetPage {
   /// He clicked, typed or scrolled in the page shown now.
   @ObservationIgnored var touched = false
   @ObservationIgnored var onScreen: () -> Bool = { false }
-  @ObservationIgnored private var shown: String?      // the sha256 of `html`
-  @ObservationIgnored private var wanted: String?     // the sha256 asked for last
   @ObservationIgnored private var asked: CGFloat?     // the height the page asked for last
   @ObservationIgnored private var keepsHeight = false
   @ObservationIgnored private var work: Task<Void, Never>?
@@ -105,27 +103,21 @@ final class WidgetPage {
   /// [look]: how often a page that waits looks whether its card is still on screen.
   init(height: CGFloat, look: Duration = .seconds(1)) { self.height = height; self.look = look }
 
+  /// The card came on screen, its widget has another document, or Try Again.
   func show(_ info: WidgetInfo, chatId: Int64, backend: WidgetBackend) {
-    guard wanted != info.sha256 else { return }
-    wanted = info.sha256
     failed = nil
     work?.cancel()
     work = Task { await load(info, chatId: chatId, backend: backend) }
   }
 
   private func load(_ info: WidgetInfo, chatId: Int64, backend: WidgetBackend) async {
-    var fresh = html
-    if shown != info.sha256 {
-      do { fresh = try await WidgetDocuments.shared.html(info, chatId: chatId, backend: backend) } catch {
-        guard !Task.isCancelled else { return }
-        wanted = nil   // asked again when the card comes back on screen, or by Try Again
-        if html == nil { failed = String(localized: "The widget did not load: \(PlainReason.of(error))") }
-        return
-      }
+    let fresh: String
+    do { fresh = try await WidgetDocuments.shared.html(info, chatId: chatId, backend: backend) } catch {
+      if html == nil, !Task.isCancelled { failed = String(localized: "The widget did not load: \(PlainReason.of(error))") }
+      return
     }
     if html != nil, html != fresh { await offScreen(or: { !touched }) }
     guard !Task.isCancelled else { return }
-    shown = info.sha256
     if html != fresh {
       keepsHeight = html != nil && onScreen()
       touched = false

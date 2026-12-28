@@ -89,10 +89,9 @@ private actor WidgetFixture: WidgetBackend {
       page.show(info(sha), chatId: 1, backend: backend)
       await until("\(html) fetched") { await backend.asked == before + 1 }
     }
-    var seen: Set<String?> = []
+    await never("a swap under his hand", within: .milliseconds(100)) { page.html != "old" }
     screen.on = false
-    await until("the newest document") { seen.insert(page.html); return page.html == "newest" }
-    #expect(!seen.contains("newer"))
+    await until("the newest document") { page.html == "newest" }
   }
 
   @Test func aFailedFetchKeepsTheOldDocument() async {
