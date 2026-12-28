@@ -156,11 +156,13 @@ public enum WidgetPolicy {
       + (dark ? "document.documentElement.classList.add('suslik-dark');" : "")
       + "var rh=function(){post({op:'height',value:Math.ceil(document.documentElement.scrollHeight)})};"
       + "addEventListener('load',rh);try{new ResizeObserver(rh).observe(document.documentElement)}catch(e){}"
-      // His hand on the page: a new document waits then (WidgetPage in SuslikUI). A press the chat's own scrolling took
-      // over (pointercancel) is not one, and neither is a wheel that did not scroll the page.
-      + "var hand=0,was=0,moved=0,tell=function(v){hand=v;post({op:'touched',value:!!v})},on=function(e,f){addEventListener(e,f,{capture:true,passive:true})};"
-      + "on('pointerdown',function(){was=hand;moved=1;tell(1)});on('pointercancel',function(){tell(was)});on('keydown',function(){tell(1)});"
-      + "on('wheel',function(){moved=1});on('scroll',function(){if(moved)tell(1)});"
+      // His hand on the page: a new document waits then (WidgetPage in SuslikUI). Scrolling the chat over it is not one:
+      // a wheel then scrolls nothing in here, and a finger that starts on the card gives a press, moves and a release
+      // with no click. A drag of the page's own (a canvas, a slider it drew) is one: it keeps the touch from scrolling.
+      + "var down=0,hand=0,tell=function(){if(!hand){hand=1;post({op:'touched'})}},on=function(e,f){addEventListener(e,f,{capture:true,passive:true})};"
+      + "['click','input','keydown'].forEach(function(e){on(e,tell)});on('wheel',function(){down=1});"
+      + "on('pointerdown',function(e){down=1;if(e.pointerType==='mouse'||e.target.nodeType===1&&getComputedStyle(e.target).touchAction==='none')tell()});"
+      + "on('scroll',function(){if(down)tell()});addEventListener('touchmove',function(e){if(e.defaultPrevented)tell()},{passive:true});"
       + "})();"
   }
 }

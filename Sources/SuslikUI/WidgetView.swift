@@ -346,7 +346,7 @@ final class WidgetBridge: NSObject, WKURLSchemeHandler, WKScriptMessageHandler, 
       if let h = (body["value"] as? NSNumber)?.doubleValue, h.isFinite {
         shown.asks(height: min(CGFloat(info.height ?? 600), max(120, CGFloat(h))))
       }
-    case "touched": shown.touched = body["value"] as? Bool ?? false
+    case "touched": shown.touched = true
     case "send":
       if let t = body["text"] as? String, let text = WidgetPolicy.sendText(t) { askToSend(text) }
     default: break

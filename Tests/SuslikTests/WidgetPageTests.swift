@@ -172,18 +172,37 @@ private actor WidgetFixture: WidgetBackend {
     try await untilOrStop("the old page") { await js(name) == "old" }
     _ = await js("suslik.save('port','Golvik');''")
     try await untilOrStop("the saved value") { WidgetDocuments.shared.state.values(id)["port"] != nil }
-    _ = await js("dispatchEvent(new Event('scroll'));''")
-    _ = await js("dispatchEvent(new Event('pointerdown'));''")
-    await until("his press") { page.touched }
-    _ = await js("dispatchEvent(new Event('pointercancel'));''")
-    await until("the chat took the press over") { !page.touched }
-    _ = await js("dispatchEvent(new Event('scroll'));''")
-    await until("his scrolling in the page") { page.touched }
+    /// [event] in the page, and whether the app then took the page for one he uses (a saved value says it was told).
+    func uses(_ event: String) async throws -> Bool {
+      page.touched = false
+      let mark = UUID().uuidString
+      _ = await js("document.getElementById('n').dispatchEvent(new \(event));suslik.save('mark','\(mark)');''")
+      try await untilOrStop("the page's word") { WidgetDocuments.shared.state.values(id)["mark"] == mark }
+      return page.touched
+    }
+    #expect(try await !uses("Event('scroll')"), "the page scrolled by itself")
+    // What an iPhone's page gets when he scrolls the chat with his finger on the card (seen in the simulator).
+    for event in ["PointerEvent('pointerdown',{pointerType:'touch',bubbles:true})", "PointerEvent('pointermove',{pointerType:'touch',buttons:1,bubbles:true})",
+                  "Event('touchmove',{bubbles:true,cancelable:true})", "PointerEvent('pointerup',{pointerType:'touch',bubbles:true})"] {
+      #expect(try await !uses(event), "\(event)")
+    }
+    #expect(try await uses("Event('scroll')"), "his scrolling in the page")
 
     host.rootView = view("new")
     try await untilOrStop("the new page") { await js(name) == "new" }
     #expect(find(host) === web, "the same web view: no blank card in between")
     #expect(await js("suslik.load('port')") == "Golvik")
+
+    // Every new page tells anew.
+    for (n, event) in ["PointerEvent('pointerdown',{pointerType:'mouse',bubbles:true})", "Event('click')", "Event('input')", "Event('keydown')",
+                       // A drag the page handles: by its style, or by cancelling the touch.
+                       "PointerEvent('pointerdown',{pointerType:'touch',bubbles:true})", "Event('touchmove',{bubbles:true,cancelable:true})"].enumerated() {
+      host.rootView = view("page \(n)")
+      try await untilOrStop("page \(n)") { await js(name) == "page \(n)" }
+      if n == 4 { _ = await js("document.getElementById('n').style.touchAction='none';''") }
+      if n == 5 { _ = await js("document.addEventListener('touchmove',function(e){e.preventDefault()},{passive:false});''") }
+      #expect(try await uses(event), "\(event)")
+    }
   }
 
   /// The message comes again with the new widget: its row in the Mac's chat takes it, in place.
