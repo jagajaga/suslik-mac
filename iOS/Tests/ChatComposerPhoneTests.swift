@@ -135,7 +135,7 @@ import SuslikKit
     }
     let (chatId, w) = try #require(found)
     #expect(w.title == "Budget split")
-    let html = try await WidgetDocuments.shared.html(chatId: chatId, widgetId: w.id, backend: store.backend)
+    let html = try await WidgetDocuments.shared.html(w, chatId: chatId, backend: store.backend)
     #expect(!html.isEmpty)
   }
 

@@ -156,8 +156,19 @@ public enum WidgetPolicy {
       + (dark ? "document.documentElement.classList.add('suslik-dark');" : "")
       + "var rh=function(){post({op:'height',value:Math.ceil(document.documentElement.scrollHeight)})};"
       + "addEventListener('load',rh);try{new ResizeObserver(rh).observe(document.documentElement)}catch(e){}"
+      // His hand on the page: a new document waits then (WidgetPage in SuslikUI). A press the chat's own scrolling took
+      // over (pointercancel) is not one, and neither is a wheel that did not scroll the page.
+      + "var hand=0,was=0,moved=0,tell=function(v){hand=v;post({op:'touched',value:!!v})},on=function(e,f){addEventListener(e,f,{capture:true,passive:true})};"
+      + "on('pointerdown',function(){was=hand;moved=1;tell(1)});on('pointercancel',function(){tell(was)});on('keydown',function(){tell(1)});"
+      + "on('wheel',function(){moved=1});on('scroll',function(){if(moved)tell(1)});"
       + "})();"
   }
+}
+
+/// Where widgets' documents come from. Kept apart from `Backend`'s chat calls: all that showing a widget needs.
+public protocol WidgetBackend: Sendable {
+  /// A widget's HTML document (GET /api/v1/chats/:id/widgets/:widgetId).
+  func widgetDocument(chatId: Int64, widgetId: String) async throws -> String
 }
 
 /// What a widget saved (suslik.save, its localStorage), per widget on this Mac: Application Support/Suslik/widgets.json.

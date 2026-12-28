@@ -230,7 +230,9 @@ struct RowPartsView: View {
     case .widget:
       if let w = WidgetInfo(m.widget) {
         let chatId = model.chat.id
+        // By widget: a row used again for another message starts afresh; a new document of the same widget does not.
         WidgetBlock(info: w, chatId: chatId, store: store) { WidgetWindow.open(info: w, chatId: chatId, store: store) }
+          .id(w.id)
       }
     case .localTools(let runs):
       LocalToolsLines(runs: runs)
