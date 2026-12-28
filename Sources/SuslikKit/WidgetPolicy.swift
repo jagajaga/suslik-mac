@@ -156,8 +156,21 @@ public enum WidgetPolicy {
       + (dark ? "document.documentElement.classList.add('suslik-dark');" : "")
       + "var rh=function(){post({op:'height',value:Math.ceil(document.documentElement.scrollHeight)})};"
       + "addEventListener('load',rh);try{new ResizeObserver(rh).observe(document.documentElement)}catch(e){}"
+      // His hand on the page: a new document waits then (WidgetPage in SuslikUI). Scrolling the chat over it is not one:
+      // a wheel then scrolls nothing in here, and a finger that starts on the card gives a press, moves and a release
+      // with no click. A drag of the page's own (a canvas, a slider it drew) is one: it keeps the touch from scrolling.
+      + "var down=0,hand=0,tell=function(){if(!hand){hand=1;post({op:'touched'})}},on=function(e,f){addEventListener(e,f,{capture:true,passive:true})};"
+      + "['click','input','keydown'].forEach(function(e){on(e,tell)});on('wheel',function(){down=1});"
+      + "on('pointerdown',function(e){down=1;if(e.pointerType==='mouse'||e.target.nodeType===1&&getComputedStyle(e.target).touchAction==='none')tell()});"
+      + "on('scroll',function(){if(down)tell()});addEventListener('touchmove',function(e){if(e.defaultPrevented)tell()},{passive:true});"
       + "})();"
   }
+}
+
+/// Where widgets' documents come from. Kept apart from `Backend`'s chat calls: all that showing a widget needs.
+public protocol WidgetBackend: Sendable {
+  /// A widget's HTML document (GET /api/v1/chats/:id/widgets/:widgetId).
+  func widgetDocument(chatId: Int64, widgetId: String) async throws -> String
 }
 
 /// What a widget saved (suslik.save, its localStorage), per widget on this Mac: Application Support/Suslik/widgets.json.

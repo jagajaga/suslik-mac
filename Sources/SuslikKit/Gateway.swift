@@ -30,7 +30,7 @@ public struct GatewayError: Error, LocalizedError, Sendable, Equatable {
 
 /// Everything the app asks the server for. `GatewayClient` talks to suslik-gateway; `DemoBackend` is the
 /// in-process demo used by `--demo` launches, screenshots and UI tests.
-public protocol Backend: SectionsBackend, AccountBackend {
+public protocol Backend: SectionsBackend, AccountBackend, WidgetBackend {
   func login(username: String, password: String, totp: String, deviceName: String) async throws -> Session
   func chats() async throws -> [Chat]
   /// The folders and the AI's pending suggestions about them.
@@ -142,8 +142,6 @@ public protocol Backend: SectionsBackend, AccountBackend {
   /// Read aloud (POST /api/v1/tts, owner only): the reply's speech as MP3. Throws when the server refuses (not the owner,
   /// over the day's limit, no key): the app then speaks with the Mac's own voice.
   func speech(chatId: Int64, messageId: Int64) async throws -> Data
-  /// A widget's HTML document (GET /api/v1/chats/:id/widgets/:widgetId).
-  func widgetDocument(chatId: Int64, widgetId: String) async throws -> String
   /// A widget's result the owner confirmed, sent to the chat as his message (POST .../widgets/:widgetId/result).
   func sendWidgetResult(chatId: Int64, widgetId: String, text: String, clientId: String) async throws -> Message
   /// Background work running now or finished in the last day, every chat (GET /api/v1/background).

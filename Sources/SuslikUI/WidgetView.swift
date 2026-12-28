@@ -12,19 +12,18 @@ import SuslikKit
 /// content blocker refuses every address but the page's own, and the page is served with WidgetPolicy's CSP), the theme's
 /// colours, suslik.save/load kept per widget on this device, and suslik.send, which asks the owner before anything goes.
 /// The same on the Mac (the expand button opens a window) and the iPhone (a full-screen sheet).
+/// The gateway makes a widget again when its data changes (a new `sha256`, the same id): WidgetPage puts it in.
 public struct WidgetBlock: View {
   let info: WidgetInfo
   let chatId: Int64
   let store: Store
   /// Shows the widget large (a window on the Mac, a sheet on the iPhone); nil hides the button.
   var expand: (() -> Void)?
-  @State private var html: String?
-  @State private var failed: String?
-  @State private var height: CGFloat
+  @State private var page: WidgetPage
 
   public init(info: WidgetInfo, chatId: Int64, store: Store, expand: (() -> Void)? = nil) {
     self.info = info; self.chatId = chatId; self.store = store; self.expand = expand
-    _height = State(initialValue: CGFloat(info.inlineHeight))
+    _page = State(initialValue: WidgetPage(height: CGFloat(info.inlineHeight)))
   }
 
   public var body: some View {
@@ -40,50 +39,116 @@ public struct WidgetBlock: View {
           .buttonStyle(.borderless)
           .help("Open in a Window")
           .accessibilityLabel("Open Large")
-          .disabled(html == nil)
+          .disabled(page.html == nil)
         }
       }
       .padding(.horizontal, 12).padding(.vertical, 7)
       Divider()
-      Group {
-        if let html {
-          WidgetWebView(info: info, chatId: chatId, store: store, html: html) { h in
-            // The page's own height, within what the bot asked for (or the default) and the gateway's limits.
-            height = min(CGFloat(info.height ?? 600), max(120, h))
-          }
-        } else if let failed {
-          VStack(spacing: 6) {
-            Image(systemName: "exclamationmark.triangle").font(.title2).foregroundStyle(.secondary)
-            Text(failed).font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center)
-            Button("Try Again") { self.failed = nil; Task { await load() } }.controlSize(.small)
-          }
-          .frame(maxWidth: .infinity, maxHeight: .infinity)
-        } else {
-          ProgressView().controlSize(.small).frame(maxWidth: .infinity, maxHeight: .infinity)
-        }
-      }
-      .frame(height: height)
+      WidgetContent(info: info, chatId: chatId, store: store, page: page)
+        .frame(height: page.height)
       if let media = info.media { MediaGallery(items: media.items).padding(10) }
     }
     .frame(maxWidth: 560)
     .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.primary.opacity(0.035)))
     .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
     .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.primary.opacity(0.1)))
-    .task(id: info.id) { await load() }
-  }
-
-  private func load() async {
-    guard html == nil else { return }
-    do { html = try await WidgetDocuments.shared.html(chatId: chatId, widgetId: info.id, backend: store.backend) }
-    catch { failed = String(localized: "The widget did not load: \(PlainReason.of(error))") }
   }
 }
 
-/// Widget documents fetched this session (a widget scrolled away and back does not fetch again).
+/// The page, or why there is none (the card and the large view).
+private struct WidgetContent: View {
+  let info: WidgetInfo
+  let chatId: Int64
+  let store: Store
+  let page: WidgetPage
+
+  var body: some View {
+    Group {
+      if let html = page.html {
+        WidgetWebView(info: info, chatId: chatId, store: store, page: page, html: html)
+      } else if let failed = page.failed {
+        VStack(spacing: 6) {
+          Image(systemName: "exclamationmark.triangle").font(.title2).foregroundStyle(.secondary)
+          Text(failed).font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center)
+          Button("Try Again") { load() }.controlSize(.small)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+      } else {
+        ProgressView().controlSize(.small).frame(maxWidth: .infinity, maxHeight: .infinity)
+      }
+    }
+    .task(id: info.sha256) { load() }
+  }
+
+  private func load() { page.show(info, chatId: chatId, backend: store.backend) }
+}
+
+/// What one card (or the large view) shows of a widget, and when a new document takes the place of the one on screen.
+/// Nothing moves under his hand: a page he has touched stays until its card is off screen, and a page put in while he
+/// looks keeps the card's height until he touches it or it is off screen. A new document that can't be fetched changes
+/// nothing.
+@MainActor @Observable
+final class WidgetPage {
+  private(set) var html: String?
+  private(set) var failed: String?
+  private(set) var height: CGFloat
+  /// He clicked, typed or scrolled in the page shown now.
+  @ObservationIgnored var touched = false
+  @ObservationIgnored var onScreen: () -> Bool = { false }
+  @ObservationIgnored private var asked: CGFloat?     // the height the page asked for last
+  @ObservationIgnored private var keepsHeight = false
+  @ObservationIgnored private var work: Task<Void, Never>?
+  @ObservationIgnored private let look: Duration
+
+  /// [look]: how often a page that waits looks whether its card is still on screen.
+  init(height: CGFloat, look: Duration = .seconds(1)) { self.height = height; self.look = look }
+
+  /// The card came on screen, its widget has another document, or Try Again.
+  func show(_ info: WidgetInfo, chatId: Int64, backend: WidgetBackend) {
+    failed = nil
+    work?.cancel()
+    work = Task { await load(info, chatId: chatId, backend: backend) }
+  }
+
+  private func load(_ info: WidgetInfo, chatId: Int64, backend: WidgetBackend) async {
+    let fresh: String
+    do { fresh = try await WidgetDocuments.shared.html(info, chatId: chatId, backend: backend) } catch {
+      if html == nil, !Task.isCancelled { failed = String(localized: "The widget did not load: \(PlainReason.of(error))") }
+      return
+    }
+    if html != nil, html != fresh { await offScreen(or: { !touched }) }
+    guard !Task.isCancelled else { return }
+    if html != fresh {
+      keepsHeight = html != nil && onScreen()
+      touched = false
+      html = fresh
+    }
+    if keepsHeight { await offScreen(or: { !keepsHeight }) }
+    if keepsHeight, !Task.isCancelled { takeHeight() }
+  }
+
+  /// Until the card is off screen, or [done], or a newer document is asked for.
+  private func offScreen(or done: () -> Bool) async {
+    while onScreen(), !done(), !Task.isCancelled { try? await Task.sleep(for: look) }
+  }
+
+  /// The page's own height, already within its limits.
+  func asks(height: CGFloat) {
+    asked = height
+    if !keepsHeight || touched { takeHeight() }
+  }
+
+  private func takeHeight() {
+    keepsHeight = false
+    if let asked { height = asked }
+  }
+}
+
+/// Widget documents fetched this session (a widget scrolled away and back does not fetch again): the newest of each.
 @MainActor
 public final class WidgetDocuments {
   public static let shared = WidgetDocuments()
-  private var cache: [String: String] = [:]
+  private var cache: [String: (sha256: String, html: String)] = [:]
   /// What widgets saved, on this device (the demo keeps nothing).
   let state: WidgetState
 
@@ -92,10 +157,10 @@ public final class WidgetDocuments {
       : AppIdentity.current.supportDirectory.appendingPathComponent("widgets.json"))
   }
 
-  public func html(chatId: Int64, widgetId: String, backend: Backend) async throws -> String {
-    if let h = cache[widgetId] { return h }
-    let h = try await backend.widgetDocument(chatId: chatId, widgetId: widgetId)
-    cache[widgetId] = h
+  public func html(_ info: WidgetInfo, chatId: Int64, backend: WidgetBackend) async throws -> String {
+    if let held = cache[info.id], held.sha256 == info.sha256 { return held.html }
+    let h = try await backend.widgetDocument(chatId: chatId, widgetId: info.id)
+    cache[info.id] = (info.sha256, h)
     return h
   }
 }
@@ -105,18 +170,21 @@ public struct WidgetFullView: View {
   let info: WidgetInfo
   let chatId: Int64
   let store: Store
-  @State private var html: String?
+  @State private var page = WidgetPage(height: 0)
 
   public init(info: WidgetInfo, chatId: Int64, store: Store) { self.info = info; self.chatId = chatId; self.store = store }
 
   public var body: some View {
     VStack(spacing: 0) {
-      if let media = info.media { MediaGallery(items: media.items).padding(10) }
-      if let html { WidgetWebView(info: info, chatId: chatId, store: store, html: html) { _ in } }
-      else { ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity) }
+      if let media = now.media { MediaGallery(items: media.items).padding(10) }
+      WidgetContent(info: now, chatId: chatId, store: store, page: page)
     }
     .frame(minWidth: 360, minHeight: 240)
-    .task { html = try? await WidgetDocuments.shared.html(chatId: chatId, widgetId: info.id, backend: store.backend) }
+  }
+
+  /// The widget as its message has it now: `info` is from when this was opened.
+  var now: WidgetInfo {
+    WidgetInfo(store.messages[chatId]?.last { $0.widget?["id"]?.string == info.id }?.widget) ?? info
   }
 }
 
@@ -126,14 +194,13 @@ struct WidgetWebView {
   let info: WidgetInfo
   let chatId: Int64
   let store: Store
+  let page: WidgetPage
   let html: String
-  let onHeight: (CGFloat) -> Void
   @Environment(\.colorScheme) private var scheme
 
-  func makeCoordinator() -> WidgetBridge { WidgetBridge(info: info, chatId: chatId, store: store) }
+  func makeCoordinator() -> WidgetBridge { WidgetBridge(info: info, chatId: chatId, store: store, shown: page) }
 
   func make(_ c: WidgetBridge) -> WKWebView {
-    c.onHeight = onHeight
     let cfg = WKWebViewConfiguration()
     cfg.websiteDataStore = .nonPersistent()
     cfg.setURLSchemeHandler(c, forURLScheme: WidgetPolicy.scheme)
@@ -161,15 +228,27 @@ struct WidgetWebView {
     #endif
     web.allowsBackForwardNavigationGestures = false
     c.web = web
+    page.onScreen = { [weak web] in web?.isOnScreen ?? false }
+    load(web, c)
+    return web
+  }
+
+  /// A new document goes in the same web view, which shows the old one until the new one is drawn: no blank card.
+  func update(_ web: WKWebView, _ c: WidgetBridge) {
+    c.info = info
+    if c.html != html { load(web, c) }
+  }
+
+  private func load(_ web: WKWebView, _ c: WidgetBridge) {
+    c.html = html
     let dark = scheme == .dark
     c.page = WidgetPolicy.compose(html, themeCSS: WidgetPolicy.themeCSS(dark: dark, accent: Platform.accentHex),
                                   dark: dark, saved: WidgetDocuments.shared.state.values(info.id))
     // Nothing but the page's own address loads: the blocker first, then the page.
     WidgetBridge.rules { list in
-      if let list { cfg.userContentController.add(list) } else { c.page = nil }
+      if let list { web.configuration.userContentController.add(list) } else { c.page = nil }
       if c.page != nil { web.load(URLRequest(url: WidgetPolicy.documentURL(info.id))) }
     }
-    return web
   }
 
   static func dismantle(_ web: WKWebView) {
@@ -181,28 +260,43 @@ struct WidgetWebView {
 #if os(macOS)
 extension WidgetWebView: NSViewRepresentable {
   func makeNSView(context: Context) -> WKWebView { make(context.coordinator) }
-  func updateNSView(_ web: WKWebView, context: Context) { context.coordinator.onHeight = onHeight }
+  func updateNSView(_ web: WKWebView, context: Context) { update(web, context.coordinator) }
   static func dismantleNSView(_ web: WKWebView, coordinator: WidgetBridge) { dismantle(web) }
 }
 #else
 extension WidgetWebView: UIViewRepresentable {
   func makeUIView(context: Context) -> WKWebView { make(context.coordinator) }
-  func updateUIView(_ web: WKWebView, context: Context) { context.coordinator.onHeight = onHeight }
+  func updateUIView(_ web: WKWebView, context: Context) { update(web, context.coordinator) }
   static func dismantleUIView(_ web: WKWebView, coordinator: WidgetBridge) { dismantle(web) }
 }
 #endif
 
+extension WKWebView {
+  /// Part of it can be seen in its window: not scrolled away, not in a closed window.
+  var isOnScreen: Bool {
+    #if os(macOS)
+    window?.isVisible == true && !isHiddenOrHasHiddenAncestor && !visibleRect.isEmpty
+    #else
+    window.map { $0.bounds.intersects(convert(bounds, to: $0)) } ?? false
+    #endif
+  }
+}
+
 @MainActor
 final class WidgetBridge: NSObject, WKURLSchemeHandler, WKScriptMessageHandler, WKNavigationDelegate, WKUIDelegate {
-  let info: WidgetInfo
+  var info: WidgetInfo
   let chatId: Int64
   let store: Store
+  let shown: WidgetPage
+  /// The bot's document in the web view, and the page made of it.
+  var html: String?
   var page: String?
   weak var web: WKWebView?
-  var onHeight: (CGFloat) -> Void = { _ in }
   private var asking = false
 
-  init(info: WidgetInfo, chatId: Int64, store: Store) { self.info = info; self.chatId = chatId; self.store = store }
+  init(info: WidgetInfo, chatId: Int64, store: Store, shown: WidgetPage) {
+    self.info = info; self.chatId = chatId; self.store = store; self.shown = shown
+  }
 
   private static var compiled: WKContentRuleList?
 
@@ -237,7 +331,7 @@ final class WidgetBridge: NSObject, WKURLSchemeHandler, WKScriptMessageHandler, 
 
   func webView(_ webView: WKWebView, stop task: any WKURLSchemeTask) {}
 
-  // MARK: suslik.save / suslik.send / the page's height
+  // MARK: suslik.save / suslik.send / the page's height / his hand on it
 
   func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
     // Only the widget's own page (not a frame that slipped through) talks to the app.
@@ -248,7 +342,11 @@ final class WidgetBridge: NSObject, WKURLSchemeHandler, WKScriptMessageHandler, 
       guard let key = body["key"] as? String, key.count <= 200 else { return }
       WidgetDocuments.shared.state.save(info.id, key: key, value: body["value"] as? String)
     case "height":
-      if let h = (body["value"] as? NSNumber)?.doubleValue, h.isFinite { onHeight(CGFloat(h)) }
+      // Within what the bot asked for (or the default) and the gateway's limits.
+      if let h = (body["value"] as? NSNumber)?.doubleValue, h.isFinite {
+        shown.asks(height: min(CGFloat(info.height ?? 600), max(120, CGFloat(h))))
+      }
+    case "touched": shown.touched = true
     case "send":
       if let t = body["text"] as? String, let text = WidgetPolicy.sendText(t) { askToSend(text) }
     default: break
