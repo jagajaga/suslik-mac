@@ -14,11 +14,14 @@ struct TextSpec: Hashable, Sendable {
   /// Those of them already loaded (sorted file ids): a picture arriving changes the document.
   let loaded: [String]
   let scale: CGFloat
+  /// Still being written: its last line, and a drawing at its end, may be half of one.
+  let partial: Bool
 
   init(message m: Message, scale: CGFloat, loaded: Set<String>) {
     text = m.text; date = m.date; fromBot = m.fromBot; self.scale = scale
     mentions = m.fromBot ? [] : MentionText.valid(m.mentions, in: m.text)
     images = m.fromBot ? m.attachments.filter { $0.isImage && !$0.missing } : []
+    partial = m.fromBot && m.streaming
     self.loaded = images.map(\.fileId).filter { loaded.contains($0) }.sorted()
   }
 
@@ -97,7 +100,7 @@ final class TextLayout: @unchecked Sendable {
       for id in spec.loaded { loaded[id] = images[id] }
       // feature: chat.skill_notices
       return MessageDocument.build(text: SkillNotice.linkify(spec.text, dateSec: spec.date), images: spec.images, loaded: loaded,
-                                   color: .labelColor, width: width, scale: spec.scale)
+                                   color: .labelColor, width: width, scale: spec.scale, partial: spec.partial)
     }
     let base = MessageDocument.body
     let font = spec.scale == 1 ? base : NSFont(descriptor: base.fontDescriptor, size: base.pointSize * spec.scale) ?? base

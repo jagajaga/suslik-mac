@@ -48,3 +48,7 @@ Sparkle 2.10.1 (Swift package, https://github.com/sparkle-project/Sparkle), bund
   ed25519 by Orson Peters (Zlib) and SUSignatureVerifier (BSD-2-Clause); full texts in Sparkle's
   LICENSE, https://github.com/sparkle-project/Sparkle/blob/2.10.1/LICENSE.
 
+Sources/SuslikKit/Resources/drawing/lucide.json (icons a drawing in an answer may use)
+  From Lucide, https://github.com/lucide-icons/lucide, each icon's shapes under its name.
+  Copyright (c) Lucide Icons and Contributors. License: ISC (SPDX: ISC); the icons that come from Feather,
+  Copyright (c) Cole Bemis: MIT (SPDX: MIT). Full text in Sources/SuslikKit/Resources/drawing/lucide-LICENSE.txt.

@@ -12,6 +12,7 @@ public enum DocumentPart: Hashable, Sendable {
   case code(language: String, text: String)
   case table(MarkdownTable)
   case rule
+  case drawing(DrawingSource)
 }
 
 /// A whole message as one document: its pictures first, then every Markdown block in order (each list item a part).
@@ -38,6 +39,8 @@ public enum MessageText {
         out.append(.table(t))
       case .rule:
         out.append(.rule)
+      case .drawing(let d):
+        out.append(.drawing(d))
       }
     }
     return out
@@ -71,6 +74,9 @@ public enum MessageText {
         words = t.tsv
       case .rule:
         words = "—"
+      case .drawing(let d):
+        words = d.words
+        if words.isEmpty { continue }
       }
       if !out.isEmpty { out += item && inList ? "\n" : "\n\n" }
       out += words

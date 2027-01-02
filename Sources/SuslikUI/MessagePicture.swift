@@ -16,7 +16,7 @@ public struct MessagePicture: View {
     VStack(alignment: .leading, spacing: 8) {
       Text(message.fromBot ? "Суслик" : String(localized: "You")).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
       if message.fromBot {
-        MarkdownBlocks(text: message.text)
+        MarkdownBlocks(text: message.text).environment(\.drawingPage, .pictureBackground).environment(\.drawingScale, 1)
       } else {
         HStack {
           Spacer(minLength: 40)

@@ -13,9 +13,14 @@ struct ChatViewers: ViewModifier {
   func body(content: Content) -> some View {
     content
       .environment(\.openViewer) { shown = $0 }
-      .sheet(item: $shown) { v in sheet(v) }
+      .sheet(item: Binding(get: { full == nil ? shown : nil }, set: { shown = $0 })) { v in sheet(v) }
+      // feature: chat.markdown
+      // A drawing is looked at over the whole screen.
+      .fullScreenCover(item: Binding(get: { full }, set: { shown = $0 })) { v in sheet(v) }
       .task(id: chatId) { await demo() }
   }
+
+  private var full: MessageViewer? { if case .drawing? = shown { shown } else { nil } }
 
   @ViewBuilder private func sheet(_ v: MessageViewer) -> some View {
     switch v {
@@ -30,6 +35,13 @@ struct ChatViewers: ViewModifier {
       NavigationStack {
         TableViewer(table: t)
           .navigationTitle(Markdown.plain(t.header.first ?? String(localized: "Table")))
+          .navigationBarTitleDisplayMode(.inline)
+          .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Done") { shown = nil } } }
+      }
+    case .drawing(let d):
+      NavigationStack {
+        DrawingViewer(source: d)
+          .navigationTitle(d.title)
           .navigationBarTitleDisplayMode(.inline)
           .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Done") { shown = nil } } }
       }

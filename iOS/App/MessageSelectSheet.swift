@@ -134,7 +134,7 @@ struct WholeMessageText: UIViewRepresentable {
 
     func textViewDidChangeSelection(_ v: UITextView) {
       let r = v.selectedRange
-      let words = r.length > 0 ? (v.attributedText.string as NSString).substring(with: r).replacingOccurrences(of: "\u{FFFC}", with: "") : ""
+      let words = r.length > 0 ? SelectDocument.words(v.attributedText, r) : ""
       // Not while SwiftUI is updating the view (a new document resets the selection).
       Task { @MainActor in self.picked.wrappedValue = words }
     }
@@ -146,7 +146,7 @@ struct WholeMessageText: UIViewRepresentable {
       let r = v.selectedRange.length > 0 ? v.selectedRange : all
       guard r.length > 0 else { return }
       let part = v.attributedText.attributedSubstring(from: r)
-      var item: [String: Any] = [UTType.utf8PlainText.identifier: part.string.replacingOccurrences(of: "\u{FFFC}", with: "")]
+      var item: [String: Any] = [UTType.utf8PlainText.identifier: SelectDocument.words(part, NSRange(location: 0, length: part.length))]
       if let rtfd = try? part.data(from: NSRange(location: 0, length: part.length),
                                    documentAttributes: [.documentType: NSAttributedString.DocumentType.rtfd]) {
         item[UTType.flatRTFD.identifier] = rtfd
@@ -158,6 +158,18 @@ struct WholeMessageText: UIViewRepresentable {
 
 /// A message's parts as one attributed text for UIKit's text view (WholeMessageText), styled as the chat draws them.
 enum SelectDocument {
+  /// A drawing in the text, and its words.
+  final class DrawnAttachment: NSTextAttachment { var words = "" }
+
+  /// [range] as plain words: a drawing is its title in brackets, a picture nothing.
+  static func words(_ s: NSAttributedString, _ range: NSRange) -> String {
+    var out = ""
+    s.enumerateAttribute(.attachment, in: range) { a, r, _ in
+      out += a == nil ? (s.string as NSString).substring(with: r).replacingOccurrences(of: "\u{FFFC}", with: "") : (a as? DrawnAttachment)?.words ?? ""
+    }
+    return out
+  }
+
   /// The text view's side margins.
   static let inset: CGFloat = 16
 
@@ -184,10 +196,9 @@ enum SelectDocument {
         s.addAttribute(.paragraphStyle, value: paragraph(spacing: 6), range: NSRange(location: 0, length: s.length))
         out.append(s)
       case .heading(let level, let s):
-        let style: UIFont.TextStyle = level == 1 ? .title2 : level == 2 ? .title3 : .headline
         let p = paragraph(spacing: 6)
-        p.paragraphSpacingBefore = 6
-        out.append(styled(Markdown.inline(s), font: bold(UIFont.preferredFont(forTextStyle: style)), color: .label, style: p))
+        if out.length > 0 { p.paragraphSpacingBefore = MarkdownHeading.above(level) - 8 }
+        out.append(styled(Markdown.inline(s), font: .systemFont(ofSize: body.pointSize * MarkdownHeading.size(level), weight: .bold), color: .label, style: p))
       case .paragraph(let s):
         out.append(styled(Markdown.inline(s), font: body, color: .label, style: paragraph()))
       case .item(let marker, let widest, let s, let last):
@@ -211,6 +222,21 @@ enum SelectDocument {
                                                                  .backgroundColor: UIColor.secondarySystemBackground]))
       case .table(let t):
         out.append(table(t, font: UIFont.preferredFont(forTextStyle: .subheadline), width: usable))
+      case .drawing(let d):
+        // feature: chat.markdown
+        // The drawing as the chat shows it; its words are what Copy takes as text (Self.words).
+        let drawing = DrawingCache.drawing(d, width: usable, fontScale: body.pointSize / 17)
+        let dark = UITraitCollection.current.userInterfaceStyle == .dark
+        let att = DrawnAttachment()
+        att.words = d.words
+        if let cg = drawing.image(palette: .app(dark: dark, page: .init(hex: dark ? 0 : 0xffffff), accent: dark ? .init(hex: 0x0a84ff) : .init(hex: 0x007aff)), scale: 3) {
+          att.image = UIImage(cgImage: cg, scale: 3, orientation: .up)
+        }
+        att.bounds = CGRect(origin: .zero, size: drawing.size)
+        att.accessibilityLabel = drawing.spoken
+        let s = NSMutableAttributedString(attributedString: NSAttributedString(attachment: att))
+        s.addAttribute(.paragraphStyle, value: paragraph(spacing: 10), range: NSRange(location: 0, length: s.length))
+        out.append(s)
       case .rule:
         out.append(NSAttributedString(string: "———", attributes: [.font: body, .foregroundColor: UIColor.separator, .paragraphStyle: paragraph()]))
       }

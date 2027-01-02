@@ -112,6 +112,7 @@ final class ChatListController: NSObject, NSTextViewDelegate {
 
   init(store: Store) {
     self.store = store
+    SiteIcons.shared.backend = store.backend
     TelegramUI.prepare()
     table = TableView(frame: NSRect(x: 0, y: 0, width: 600, height: 400), isFlipped: true)
     super.init()
@@ -896,7 +897,7 @@ final class ChatListController: NSObject, NSTextViewDelegate {
     let a = actions
     var out: [NSMenuItem] = []
     func item(_ title: String, _ run: @escaping () -> Void) { out.append(ClosureMenuItem(title, run)) }
-    item(String(localized: "Copy")) { Pasteboard.copy(m.text) }
+    item(String(localized: "Copy")) { Pasteboard.copy(Markdown.words(m.text)) }
     item(String(localized: "Reply")) { a.reply(m) }
     if m.fromBot, m.id > 0, !m.text.isEmpty {
       let idle = ReadAloud.shared.phase(of: m) == .idle

@@ -351,7 +351,7 @@ public extension Store {
 
   /// Copied text of several messages, oldest first, separated by a blank line.
   static func copyText(_ list: [Message]) -> String {
-    list.sorted { $0.id < $1.id }.map(\.text).filter { !$0.isEmpty }.joined(separator: "\n\n")
+    list.sorted { $0.id < $1.id }.map { Markdown.words($0.text) }.filter { !$0.isEmpty }.joined(separator: "\n\n")
   }
 
   // MARK: several chats at once

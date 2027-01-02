@@ -92,6 +92,16 @@ public enum Platform {
     #endif
   }
 
+  /// A PNG on the pasteboard, replacing what was there.
+  @MainActor public static func copyPicture(_ png: Data) {
+    #if os(macOS)
+    NSPasteboard.general.clearContents()
+    NSPasteboard.general.setData(png, forType: .png)
+    #else
+    UIPasteboard.general.setData(png, forPasteboardType: UTType.png.identifier)
+    #endif
+  }
+
   /// This device as the server lists it: "Mac · Alex's MacBook Pro", "iPhone · Alex's iPhone".
   @MainActor public static var deviceName: String {
     #if os(macOS)
@@ -701,6 +711,15 @@ extension Color {
   static var textPage: Color {
     #if os(macOS)
     Color(nsColor: .textBackgroundColor)
+    #else
+    Color(uiColor: .systemBackground)
+    #endif
+  }
+
+  /// The page a chat's messages stand on: the window's background on the Mac, UIKit's system background on the iPhone.
+  static var chatPage: Color {
+    #if os(macOS)
+    Color(nsColor: .windowBackgroundColor)
     #else
     Color(uiColor: .systemBackground)
     #endif

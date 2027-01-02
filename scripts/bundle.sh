@@ -87,6 +87,8 @@ fi
 # The extension catalogue and its kinds (Sources/SuslikKit/Resources/connect, scripts/sync-catalog.sh), where SuslikKit's
 # ConnectResources reads them in the app.
 cp -R Sources/SuslikKit/Resources/connect "$APP/Contents/Resources/connect"
+# The icons of drawings in answers (DrawingIcons), with their licence.
+cp -R Sources/SuslikKit/Resources/drawing "$APP/Contents/Resources/drawing"
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
