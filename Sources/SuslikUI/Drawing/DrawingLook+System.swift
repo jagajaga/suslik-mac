@@ -58,6 +58,11 @@ extension DrawingPalette {
     return out
   }
   #else
+  /// In a UIKit look.
+  public static func app(_ look: UITraitCollection) -> DrawingPalette {
+    app(dark: look.userInterfaceStyle == .dark, increased: look.accessibilityContrast == .high)
+  }
+
   private static func rgba(_ c: Color, dark: Bool, increased: Bool) -> RGBA {
     let traits = UITraitCollection { $0.userInterfaceStyle = dark ? .dark : .light; $0.accessibilityContrast = increased ? .high : .normal }
     var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0

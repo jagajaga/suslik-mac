@@ -226,9 +226,8 @@ enum SelectDocument {
         // feature: chat.markdown
         // The drawing as the chat shows it; its words are what Copy takes as text (Self.words).
         let drawing = DrawingCache.drawing(d, width: usable, fontScale: body.pointSize / 17)
-        let dark = UITraitCollection.current.userInterfaceStyle == .dark
         let att = NSTextAttachment()
-        if let cg = drawing.image(palette: .app(dark: dark, page: .init(hex: dark ? 0 : 0xffffff), accent: dark ? .init(hex: 0x0a84ff) : .init(hex: 0x007aff)), scale: 3) {
+        if let cg = drawing.image(palette: .app(UITraitCollection.current), scale: 3, onPage: false) {
           att.image = UIImage(cgImage: cg, scale: 3, orientation: .up)
         }
         att.bounds = CGRect(origin: .zero, size: drawing.size)

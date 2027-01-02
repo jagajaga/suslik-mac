@@ -17,6 +17,8 @@ import Testing
         #expect(c >= (increased ? 6.95 : 4.45), "\(role) on \(ground): \(c)")
       }
     }
+    // A line shows on the page and on a card.
+    for ground in grounds.prefix(2) { #expect(p.rgba(.named(.border, opacity: 1)).contrast(ground) > 1.15) }
     // The system's colours, not our own.
     #expect(p.dark == dark && p != (dark ? .darkLook : .light))
     #expect(Set(hues.map { p.rgba(.named($0, opacity: 1)) }).count >= hues.count - 1)

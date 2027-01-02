@@ -272,13 +272,16 @@ public final class Drawing: @unchecked Sendable {
     return CGImageDestinationFinalize(to) ? data as Data : nil
   }
 
-  public func image(palette: DrawingPalette, scale: CGFloat, margin: CGFloat = 0) -> CGImage? {
+  /// As pixels; on nothing ([onPage] false) where what is under it shows.
+  public func image(palette: DrawingPalette, scale: CGFloat, margin: CGFloat = 0, onPage: Bool = true) -> CGImage? {
     let w = Int(ceil((size.width + 2 * margin) * scale)), h = Int(ceil((size.height + 2 * margin) * scale))
     guard w > 0, h > 0, w <= 16_384, h <= 16_384, let space = CGColorSpace(name: CGColorSpace.sRGB),
           let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: space,
                               bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
-    ctx.setFillColor(palette.page.cgColor)
-    ctx.fill(CGRect(x: 0, y: 0, width: w, height: h))
+    if onPage {
+      ctx.setFillColor(palette.page.cgColor)
+      ctx.fill(CGRect(x: 0, y: 0, width: w, height: h))
+    }
     ctx.translateBy(x: 0, y: CGFloat(h))
     ctx.scaleBy(x: scale, y: -scale)
     ctx.translateBy(x: margin, y: margin)

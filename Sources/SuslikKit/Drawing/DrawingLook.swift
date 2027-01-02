@@ -327,7 +327,12 @@ public struct DrawingPalette: Hashable, Sendable {
     c[.card] = c[.card]?.over(page)
     // On a card a surface is still seen.
     c[.surface] = c[.surface]?.over(c[.card] ?? page)
-    for r in [Role.border, .muted, .text] { c[r] = c[r]?.over(page) }
+    for r in [Role.muted, .text] { c[r] = c[r]?.over(page) }
+    if let line = c[.border], let card = c[.card] {
+      // A line is seen on a card as well.
+      let plain = line.over(page)
+      c[.border] = plain.contrast(card) < 1.2 ? line.over(card) : plain
+    }
     self.colors = c
   }
 
