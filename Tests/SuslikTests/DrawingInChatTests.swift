@@ -5,7 +5,7 @@ import SuslikKit
 @testable import Suslik
 @testable import SuslikUI
 
-/// An answer's drawings and web sources in the Mac chat's text. feature: chat.markdown, chat.sources
+/// An answer's drawings and web sources in the Mac chat's text. feature: chat.drawings, chat.markdown, chat.sources
 @MainActor
 @Suite struct DrawingInChatTests {
   static let text = """
@@ -88,7 +88,7 @@ import SuslikKit
   }
 }
 
-/// While an answer with drawings is written, and how they look. feature: chat.markdown, chat.stream
+/// While an answer with drawings is written, and how they look. feature: chat.drawings, chat.stream
 @MainActor @Suite(.serialized) struct DrawingStreamTests {
   /// Cut at many places, as it arrives: the row only grows, and what stands in it stays where it is.
   @Test func anAnswerBeingWrittenOnlyGrows() async throws {

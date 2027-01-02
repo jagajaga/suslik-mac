@@ -2,7 +2,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 import SuslikKit
 
-// feature: chat.markdown
+// feature: chat.drawings
 /// A drawing of an answer (a ```view block) as SwiftUI shows it: the iPhone's replies, the exported picture of a message
 /// and the Mac's pages outside its chat (whose AppKit text draws the same Drawing itself, DrawingAttachment). One
 /// Canvas, as wide as the text around it and at most DrawingLayout.maxWidth; a tap opens it full screen, its links work,

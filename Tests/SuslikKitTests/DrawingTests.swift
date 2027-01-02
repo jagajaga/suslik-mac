@@ -4,7 +4,7 @@ import Foundation
 import Testing
 @testable import SuslikKit
 
-// feature: chat.markdown
+// feature: chat.drawings
 /// The pictures drawn in answers (```view blocks): what the format promises, hostile input, and answers still arriving.
 @Suite struct DrawingTests {
   /// A letter, a shape or a line as it ends up in the picture.

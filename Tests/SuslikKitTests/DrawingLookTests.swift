@@ -3,7 +3,7 @@ import Foundation
 import Testing
 @testable import SuslikKit
 
-// feature: chat.markdown
+// feature: chat.drawings
 /// What drawings are made of: Apple's look (DrawingLook), asked for by the layout and the painter.
 @Suite struct DrawingLookTests {
   static let hues = DrawingPalette.Role.allCases.filter(\.isHue)
