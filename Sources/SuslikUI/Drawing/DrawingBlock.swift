@@ -27,8 +27,10 @@ public struct DrawingBlock: View {
     DrawingFit(source: source, scale: scale, shown: shown) {
       let drawing = drawing
       let palette = DrawingPalette.app(environment)
-      Canvas { ctx, _ in
+      Canvas { ctx, size in
         guard let drawing else { return }
+        // The one before, for a moment, in a column that just got narrower: whole, not cut at its edge.
+        if drawing.size.width > size.width + 0.5 { ctx.scaleBy(x: size.width / drawing.size.width, y: size.width / drawing.size.width) }
         ctx.withCGContext { drawing.draw(in: $0, palette: palette) }
       }
     }
@@ -90,12 +92,38 @@ private struct DrawingFit: Layout {
     let width = min(proposal.width.map { $0.isFinite ? $0 : 360 } ?? 360, DrawingCache.maxWidth)
     guard width > 1 else { return .zero }
     if let d = DrawingCache.ready(source, width: width, fontScale: scale) { return CGSize(width: width, height: d.size.height) }
-    if source.partial, let shown { return CGSize(width: width, height: shown.size.height) }
+    if let shown, source.partial || shown.size.width == width { return CGSize(width: width, height: shown.size.height) }
     return CGSize(width: width, height: DrawingCache.drawing(source, width: width, fontScale: scale).size.height)
   }
 
   func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
     for v in subviews { v.place(at: bounds.origin, proposal: ProposedViewSize(bounds.size)) }
+  }
+}
+
+/// On a chat's column of messages: the drawings in it are laid out off the main thread as the messages come in, before
+/// they are scrolled to, at the column's width and the reader's text size.
+public struct PreparesDrawings: ViewModifier {
+  let count: Int
+  let texts: @MainActor () -> [String]
+  @Environment(\.dynamicTypeSize) private var typeSize
+  @Environment(\.chatTextScale) private var chatScale
+  @State private var width: CGFloat = 0
+
+  /// [count]: the messages there are, so new ones are prepared too; [texts]: the finished replies' words.
+  public init(count: Int, texts: @escaping @MainActor () -> [String]) { self.count = count; self.texts = texts }
+
+  private struct Want: Hashable { let count: Int; let width: CGFloat; let scale: CGFloat }
+
+  public func body(content: Content) -> some View {
+    let scale = DrawingText.scale(typeSize, chat: chatScale)
+    content
+      .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+      .task(id: Want(count: count, width: width, scale: scale)) {
+        guard width > 0 else { return }
+        let texts = texts(), width = width
+        await Task.detached(priority: .userInitiated) { DrawingCache.prepare(texts, width: width, fontScale: scale) }.value
+      }
   }
 }
 

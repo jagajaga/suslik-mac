@@ -119,6 +119,10 @@ struct ChatScreen: View {
           }
           Color.clear.frame(height: 1).id("end")
         }
+        // feature: chat.markdown
+        .modifier(PreparesDrawings(count: store.messages[chatId]?.count ?? 0) {
+          (store.messages[chatId] ?? []).filter { $0.fromBot && !$0.streaming }.map(\.text)
+        })
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
       }

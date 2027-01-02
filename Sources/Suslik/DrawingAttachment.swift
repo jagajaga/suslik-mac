@@ -14,7 +14,12 @@ final class DrawingAttachment: NSTextAttachment {
     self.source = source
     self.scale = scale
     super.init(data: nil, ofType: nil)
+    // Without a picture of its own the text system takes it for a file's icon and asks neither for its size nor for
+    // what to draw (attachmentBounds, image(forBounds:)).
+    image = Self.stand
   }
+
+  nonisolated(unsafe) private static let stand = NSImage(size: NSSize(width: 1, height: 1))
 
   required init?(coder: NSCoder) { nil }
 
@@ -87,9 +92,8 @@ enum SourceLook {
     let base: [NSAttributedString.Key: Any] = [.font: small, .foregroundColor: NSColor.secondaryLabelColor, .paragraphStyle: paragraph,
                                                key: Box(pill), MentionLook.link: pill.url, .cursor: NSCursor.pointingHand, .toolTip: pill.url.absoluteString]
     func space(_ width: CGFloat) -> NSAttributedString {
-      let hair = NSFont.systemFont(ofSize: 1)
-      let own = ("\u{A0}" as NSString).size(withAttributes: [.font: hair]).width
-      return NSAttributedString(string: "\u{A0}", attributes: base.merging([.font: hair, .kern: width - own]) { $1 })
+      let s = SourceChipLook.space(width, size: size)
+      return NSAttributedString(string: "\u{A0}", attributes: base.merging([.font: NSFont.systemFont(ofSize: s.font), .kern: s.kern]) { $1 })
     }
     let out = NSMutableAttributedString()
     out.append(space(size * (SourceChipLook.before + SourceChipLook.icon + SourceChipLook.after)))

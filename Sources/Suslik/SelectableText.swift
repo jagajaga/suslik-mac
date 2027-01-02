@@ -412,7 +412,7 @@ final class MessageTextView: NSTextView {
   }
 
   /// The characters of [range] as words: a drawing is its title in brackets, a source's chip the link's own words.
-  private static func words(_ storage: NSTextStorage, _ range: NSRange) -> String {
+  static func words(_ storage: NSTextStorage, _ range: NSRange) -> String {
     let s = storage.string as NSString
     var out = ""
     storage.enumerateAttributes(in: range) { a, r, _ in

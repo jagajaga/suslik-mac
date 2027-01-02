@@ -1,3 +1,4 @@
+import CoreText
 import SwiftUI
 import ImageIO
 import SuslikKit
@@ -55,6 +56,15 @@ public enum SourceChipLook {
   public static let end: CGFloat = 0.6
   /// How far the chip reaches above and below its text, of its size.
   public static let over: CGFloat = 0.18
+
+  /// A chip's space [width] wide beside words of [size]: a space that does not break, in a font large enough that the
+  /// line has room for the whole chip and two lines of chips do not touch, and the kerning that makes it that wide.
+  public static func space(_ width: CGFloat, size: CGFloat) -> (font: CGFloat, kern: CGFloat) {
+    let font = size * 1.35
+    let line = CTLineCreateWithAttributedString(NSAttributedString(string: "\u{A0}", attributes: [
+      NSAttributedString.Key(kCTFontAttributeName as String): CTFontCreateUIFontForLanguage(.system, font, nil) as Any]))
+    return (font, width - CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil)))
+  }
 }
 
 /// Text of an answer with its sources as chips where they stand. Everything else is the Text it always was: selected,
@@ -89,16 +99,17 @@ struct SourceText: View {
     for (i, p) in pills.enumerated() {
       out = out + Text(AttributedString(text[at..<p.range.lowerBound]))
       // Room for the icon and the chip's ends is kerning on spaces that do not break.
-      var slot = AttributedString("\u{A0}")
-      slot.font = .system(size: 1)
-      slot.kern = size * (SourceChipLook.before + SourceChipLook.icon + SourceChipLook.after)
+      func space(_ width: CGFloat) -> AttributedString {
+        let s = SourceChipLook.space(width, size: size)
+        var a = AttributedString("\u{A0}")
+        a.font = .system(size: s.font)
+        a.kern = s.kern
+        return a
+      }
       var words = AttributedString(p.pill.shown)
       words.font = .system(size: size, weight: .medium)
       words.foregroundColor = .secondary
-      var end = AttributedString("\u{A0}")
-      end.font = .system(size: 1)
-      end.kern = size * SourceChipLook.end
-      var chip = slot + words + end
+      var chip = space(size * (SourceChipLook.before + SourceChipLook.icon + SourceChipLook.after)) + words + space(size * SourceChipLook.end)
       chip.link = p.pill.url
       out = out + Text(chip).customAttribute(SourceMark(index: i, host: p.pill.host))
       at = p.range.upperBound
