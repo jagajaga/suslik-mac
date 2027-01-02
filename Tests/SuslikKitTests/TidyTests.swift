@@ -134,7 +134,7 @@ import Testing
     // The demo without Tidy up is the one the other tests count on.
     let plain = Store(session: s.session, backend: DemoBackend(wordDelay: 0), outbox: Outbox(url: nil))
     await plain.refresh()
-    #expect(plain.tidy == TidyView() && plain.chats.count == 10 && plain.folders.count == 4)
+    #expect(plain.tidy == TidyView() && plain.chats.count == 11 && plain.folders.count == 4)
   }
 
   @Test func combineAsksFirstThenCombinesAndUndoBringsThemBack() async throws {

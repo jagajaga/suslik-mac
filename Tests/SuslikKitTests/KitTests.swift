@@ -88,7 +88,7 @@ import Testing
     let store = Store(session: Session(server: "demo", token: "t", ownerName: "A", botName: "B"), backend: backend, outbox: Outbox(url: nil))
     store.start()
     await until("the first chat list") { !store.chats.isEmpty }
-    #expect(store.chats.count == 10)  // incl. Sample budget (messages), one made from two others (sections), Vexley notes (background work), Supplier shortlist (workspace links)
+    #expect(store.chats.count == 11)  // incl. Sample budget (messages), How things work (drawings), one made from two others (sections), Vexley notes (background work), Supplier shortlist (workspace links)
     await store.open(101)
     store.send(chatId: 101, text: "ping")
     await until("the whole reply") { store.messages[101]?.contains { $0.fromBot && $0.text.contains("ping") && !$0.streaming } ?? false }
