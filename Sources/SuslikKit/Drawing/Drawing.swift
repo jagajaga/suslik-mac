@@ -83,7 +83,11 @@ public final class Drawing: @unchecked Sendable {
   }
 
   /// What VoiceOver reads: the title, then the texts.
-  public var spoken: String { ([title] + texts).filter { !$0.isEmpty }.joined(separator: ". ") }
+  public var spoken: String {
+    ([title] + texts).filter { !$0.isEmpty }.reduce("") { said, next in
+      said.isEmpty ? next : said + (said.last.map { ".!?:;,…".contains($0) } == true ? " " : ". ") + next
+    }
+  }
 
   /// The link under a point, a finger's tolerance around it.
   public func link(at p: CGPoint, slack: CGFloat = 0) -> URL? {
@@ -167,7 +171,8 @@ public final class Drawing: @unchecked Sendable {
 
   private static func color(_ p: Paint, _ palette: DrawingPalette, _ ground: DrawingPalette.RGBA) -> CGColor {
     switch p {
-    case .color(let c): palette.cgColor(c)
+    // Settled on what is under it, as a card is: a row marked in a colour does not muddy it.
+    case .color(let c): if case .soft = c { palette.rgba(c).over(ground).cgColor } else { palette.cgColor(c) }
     case .ink(let c, let ink): palette.ink(c, on: ground, ink).cgColor
     case .gradient(let g): palette.cgColor(g.stops.first?.color ?? .text)
     }

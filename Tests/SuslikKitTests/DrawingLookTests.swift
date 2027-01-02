@@ -55,6 +55,15 @@ import Testing
     for s in ["card", "text/10", "#123456"] { #expect(DrawingLook.fill(DrawingColor.parse(s)!, holds: true) == DrawingColor.parse(s)) }
   }
 
+  /// A soft container is whole, like a card: what the row under it is marked with does not come through.
+  @Test func aSoftContainerIsNotSeenThrough() throws {
+    let image = try #require(DrawingTests.make("<col h=\"40\" fill=\"orange/15\"/>", 60).image(palette: .light, scale: 1, onPage: false))
+    var px = [UInt8](repeating: 0, count: 4)
+    let ctx = try #require(CGContext(data: &px, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+    ctx.draw(image, in: CGRect(x: -30, y: -20, width: image.width, height: image.height))
+    #expect(px[3] == 255 && px[2] < 240)
+  }
+
   /// In the pixels: words in the colour of the container they stand on, in a box and in a free drawing.
   @Test(arguments: palettes) func wordsOnTheirOwnHueArePaintedClear(_ p: DrawingPalette) throws {
     for code in ["<col pad=\"10\" fill=\"yellow/15\"><text size=\"44\" weight=\"900\" color=\"yellow\">MMM</text></col>",
@@ -161,11 +170,21 @@ import Testing
 
   @Test func iconsAreAsHeavyAsTheirText() {
     let s = Self.symbols("""
-      <row><icon name="moon"/><text weight="700">a</text></row><row><icon name="moon"/><text>a</text></row>
+      <row><icon name="moon"/><text weight="700">a</text><text>b</text></row><row><icon name="moon"/><text>a</text></row>
       <row><col w="40" h="40" fill="blue"><icon name="moon"/></col><col><text weight="600">a</text><text>b</text></col></row>
       """)
     #expect(s.map(\.weight) == [700, 400, 600])
     #expect(DrawingLook.line(400) < DrawingLook.line(600) && DrawingLook.line(600) < DrawingLook.line(800))
+  }
+
+  /// Large text makes an icon beside it larger, not one in a badge that stays as it is.
+  @Test func anIconStaysInItsBadge() {
+    func sizes(_ scale: CGFloat) -> [CGFloat] {
+      DrawingTests.make("<row><stack w=\"34\" h=\"34\"><svg viewBox=\"0 0 34 34\"><circle cx=\"17\" cy=\"17\" r=\"17\"/></svg><icon name=\"moon\" size=\"18\"/></stack><icon name=\"moon\" size=\"18\"/></row>", scale: scale)
+        .steps.compactMap { if case .symbol(let s) = $0 { s.rect.width } else { nil } }
+    }
+    #expect(sizes(1) == [18, 18])
+    #expect(sizes(2.4)[0] < 24 && sizes(2.4)[1] > 30)
   }
 
   /// Without the system's symbols the drawing still has its icon.

@@ -52,8 +52,8 @@ enum DrawingLayout {
     let canvas = DrawingCanvas()
     var height: CGFloat = 0
     if let box = build.root(root) {
+      box.matchIcons(beside: 400, in: nil)
       height = min(maxHeight, ceil(box.height(width)))
-      box.matchIcons(beside: 400)
       box.paint(CGRect(x: 0, y: 0, width: width, height: height), canvas)
     }
     if canvas.painted {
@@ -117,6 +117,8 @@ final class DrawingBox {
     let art: DrawingNode
     /// The system's own, when the drawing's icons are its symbols.
     let symbol: String?
+    let written: CGFloat
+    /// At the reader's text size.
     let size: CGFloat
     let color: DrawingColor
   }
@@ -132,6 +134,8 @@ final class DrawingBox {
   var radius: CGFloat?
   /// Of the text beside an icon.
   private var weight: CGFloat = 400
+  /// What an icon in a small badge of a fixed size grows to at the most, however large the text is.
+  private var largest = CGFloat.infinity
   var fill: DrawingColor?
   var stroke: DrawingColor?
   var strokeWidth: CGFloat = 1
@@ -221,7 +225,7 @@ final class DrawingBox {
       case "icon":
         guard let name = node["name"], let art = DrawingIcons.icon(name) else { return nil }
         let size = min(400, max(8, DrawingNumber.value(node["size"]) ?? DrawingNumber.value(node["w"]) ?? DrawingNumber.value(node["h"]) ?? 22))
-        box = DrawingBox(.icon(Icon(art: art, symbol: symbols ? DrawingLook.symbol(name) : nil, size: DrawingLook.size(size, fontScale),
+        box = DrawingBox(.icon(Icon(art: art, symbol: symbols ? DrawingLook.symbol(name) : nil, written: size, size: DrawingLook.size(size, fontScale),
                                     color: DrawingColor.parse(node["color"] ?? node["stroke"] ?? "text") ?? .text)))
         apply(node, to: box)
         box.stroke = nil; box.w = nil; box.h = nil
@@ -425,7 +429,7 @@ final class DrawingBox {
     let inner: CGFloat
     switch kind {
     case .text(let t): inner = t.least
-    case .icon(let i): inner = i.size
+    case .icon(let i): inner = min(i.size, largest)
     case .svg(let s): inner = s.least
     case .col, .stack, .grid: inner = children.reduce(0) { max($0, $1.least) }
     case .row:
@@ -444,7 +448,7 @@ final class DrawingBox {
     let inner: CGFloat
     switch kind {
     case .text(let t): inner = t.natural
-    case .icon(let i): inner = i.size
+    case .icon(let i): inner = min(i.size, largest)
     case .svg(let s): inner = s.size.width
     case .col, .stack: inner = children.reduce(0) { max($0, $1.natural) }
     case .row: inner = children.reduce(gaps(children.count)) { $0 + $1.natural }
@@ -493,7 +497,7 @@ final class DrawingBox {
     let content: CGFloat
     switch kind {
     case .text(let t): content = t.lines(room).height
-    case .icon(let i): content = i.size
+    case .icon(let i): content = min(i.size, largest)
     case .svg(let s): content = s.height(width: room, asked: h)
     case .col:
       content = children.reduce(gaps(children.count)) { $0 + $1.height($1.width(in: room, stretched: stretches)) }
@@ -645,7 +649,8 @@ final class DrawingBox {
     case .icon(let i):
       // On a soft container of its own hue a sign is as clear as the words there.
       let ink: DrawingLook.Ink = if case .soft(let hue)? = canvas.ground.last, case .named(hue, _) = i.color { .words } else { .sign }
-      let box = CGRect(x: room.minX + Self.start(align ?? .start, max(0, room.width - i.size)), y: room.minY, width: i.size, height: i.size)
+      let size = min(i.size, largest)
+      let box = CGRect(x: room.minX + Self.start(align ?? .start, max(0, room.width - size)), y: room.minY, width: size, height: size)
       let art = DrawingCanvas()
       DrawingSVG.icon(i.art, .ink(i.color, ink), line: DrawingLook.line(weight), in: box, art)
       if let symbol = i.symbol { canvas.add(.symbol(.init(name: symbol, rect: box, weight: weight, color: i.color, ink: ink, art: art.steps))) }
@@ -694,11 +699,16 @@ final class DrawingBox {
   }
 
   /// Every icon as heavy as the text it stands beside: the first of its box, or of the one around that.
-  func matchIcons(beside around: CGFloat) {
-    if case .icon = kind { weight = around; return }
+  func matchIcons(beside around: CGFloat, in badge: CGFloat?) {
+    if case .icon(let i) = kind {
+      weight = around
+      if let badge { largest = max(i.written, DrawingLook.inBadge * badge) }
+      return
+    }
     guard !children.isEmpty else { return }
+    let badge: CGFloat? = if case .units(let u)? = w { u <= DrawingLook.maxTile ? u : nil } else { badge }
     let own = children.lazy.compactMap(\.textWeight).first ?? around
-    for c in children { c.matchIcons(beside: own) }
+    for c in children { c.matchIcons(beside: own, in: badge) }
   }
 
   private var textWeight: CGFloat? {

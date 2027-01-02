@@ -360,6 +360,11 @@ import Testing
     #expect(Markdown.words("plain") == "plain")
   }
 
+  @Test func itIsReadAloudAsSentences() {
+    let d = Drawing(size: .zero, title: "The boat", texts: ["84 %", "Open until 18:00.", "", "Fuel"], links: [], steps: [], isEmpty: false)
+    #expect(d.spoken == "The boat. 84 %. Open until 18:00. Fuel")
+  }
+
   @Test func rulesAreRules() {
     for s in ["---", "***", "___", "- - -"] {
       #expect(Markdown.blocks("a\n\n\(s)\n\nb").contains { if case .rule = $0 { true } else { false } }, "\(s)")

@@ -31,6 +31,8 @@ enum DrawingLook {
 
   /// The largest box that, filled and with one icon in it, is an icon's tile.
   static let maxTile: CGFloat = 48
+  /// How much of a tile or a round badge its icon takes at the most, when the reader's text is large.
+  static let inBadge: CGFloat = 0.62
   /// A tile's corner: an app icon's, unless a circle was asked for.
   static func tileCorner(_ side: CGFloat, asked: CGFloat?) -> CGFloat {
     if let asked, asked >= side / 2 { return side / 2 }
