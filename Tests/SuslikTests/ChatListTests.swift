@@ -105,7 +105,8 @@ import SuslikKit
       guard let t = it.text else { continue }
       #expect(abs(t.width - narrow.textWidth(fromBot: it.message.fromBot)) < 0.5)
       #expect(it.layouts == 2)
-      if it.message.fromBot { #expect(it.geometry.height >= old) }
+      // (A picture drawn in an answer is lower in a narrower column: DrawingInChatTests.)
+      if it.message.fromBot, !it.message.text.contains("```view") { #expect(it.geometry.height >= old) }
     }
     // The table's height is the rows' heights.
     let sum = h.list.table.allItems.reduce(CGFloat(0)) { $0 + ceil($1.height) }

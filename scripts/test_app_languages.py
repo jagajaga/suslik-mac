@@ -42,6 +42,7 @@ class Case(unittest.TestCase):
         self.write(CATALOG, catalog("en"))
         # bundle.sh copies the extension catalogue into the app between the languages and the check.
         self.write("Sources/SuslikKit/Resources/connect/catalog.json", "{}")
+        self.write("Sources/SuslikKit/Resources/drawing/lucide.json", "{}")
         # What the runner's own settings could change (its home, git configuration, TMPDIR...) is left out.
         self.env = {"PATH": self.path("bin") + os.pathsep + os.environ.get("PATH", "/usr/bin:/bin"),
                     "HOME": self.root, "LC_ALL": "C", "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1",

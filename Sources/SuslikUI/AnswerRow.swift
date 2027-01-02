@@ -55,7 +55,7 @@ public struct AnswerRow: View {
     let reading = ReadAloud.shared.phase(of: message) != .idle
     HStack(spacing: Self.spacing) {
       Button {
-        Platform.copy(message.text)
+        Platform.copy(Markdown.words(message.text))
         copied = true
         Task { try? await Task.sleep(nanoseconds: 1_500_000_000); copied = false }
       } label: { Image(systemName: copied ? "checkmark" : "doc.on.doc").answerTarget() }
@@ -65,7 +65,7 @@ public struct AnswerRow: View {
         .help("Reply")
         .accessibilityLabel("Reply")
       ReadAloudButton(message: message, backend: store.backend).answerTarget()
-      ShareLink(item: message.text) { Image(systemName: "square.and.arrow.up").answerTarget() }
+      ShareLink(item: Markdown.words(message.text)) { Image(systemName: "square.and.arrow.up").answerTarget() }
         .help("Share")
         .accessibilityLabel("Share")
       Menu {
@@ -242,8 +242,8 @@ public struct SourceChips: View {
           }
           .padding(.leading, 4).padding(.trailing, 10).padding(.vertical, 3)
           .frame(maxWidth: 260)
-          .background(Capsule().fill(Color.primary.opacity(0.06)))
-          .overlay(Capsule().strokeBorder(Color.primary.opacity(0.08)))
+          .background(Capsule().fill(Color.primary.opacity(SourceChipLook.fill)))
+          .overlay(Capsule().strokeBorder(Color.primary.opacity(SourceChipLook.edge)))
           .contentShape(Capsule())
         }
         .buttonStyle(.plain)

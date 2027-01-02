@@ -14,7 +14,7 @@ struct FavouritesList: View {
     let q = search.trimmingCharacters(in: .whitespaces)
     guard !q.isEmpty else { return store.favourites }
     return store.favourites.filter { f in
-      f.message.text.localizedCaseInsensitiveContains(q) || f.chatTitle.localizedCaseInsensitiveContains(q)
+      Markdown.words(f.message.text).localizedCaseInsensitiveContains(q) || f.chatTitle.localizedCaseInsensitiveContains(q)
         || f.message.attachments.contains { $0.name.localizedCaseInsensitiveContains(q) }
     }
   }
@@ -26,7 +26,7 @@ struct FavouritesList: View {
           .tag(f.id)
           .contextMenu {
             Button("Remove from Favourites") { Task { await store.setFavourite(f.message, false) } }
-            Button("Copy") { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(f.message.text, forType: .string) }
+            Button("Copy") { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(Markdown.words(f.message.text), forType: .string) }
           }
       }
     }

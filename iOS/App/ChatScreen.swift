@@ -119,6 +119,10 @@ struct ChatScreen: View {
           }
           Color.clear.frame(height: 1).id("end")
         }
+        // feature: chat.markdown
+        .modifier(PreparesDrawings(count: store.messages[chatId]?.count ?? 0) {
+          (store.messages[chatId] ?? []).filter { $0.fromBot && !$0.streaming }.map(\.text)
+        })
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
       }
@@ -802,11 +806,11 @@ struct FragmentPicker: View {
     NavigationStack {
       VStack(alignment: .leading, spacing: 10) {
         Text("Select the words to comment on or quote.").font(.footnote).foregroundStyle(.secondary)
-        SelectableMessageText(text: message.text, picked: $picked)
+        SelectableMessageText(text: Markdown.words(message.text), picked: $picked)
           .frame(maxWidth: .infinity, maxHeight: .infinity)
           .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color(uiColor: .secondarySystemBackground)))
         HStack {
-          Button { reply(quote.isEmpty ? message.text : quote) } label: { Label("Reply with Quote", systemImage: "arrowshape.turn.up.left") }
+          Button { reply(quote.isEmpty ? Markdown.words(message.text) : quote) } label: { Label("Reply with Quote", systemImage: "arrowshape.turn.up.left") }
             .buttonStyle(.bordered)
           Spacer()
           Button { comment(quote) } label: { Label("Comment…", systemImage: "text.bubble") }
@@ -933,7 +937,7 @@ struct MessageRow: View {
         replyHeader
         // feature: chat.skill_notices
         // A "💾 Learned" notice's skill names are links to the skill's page (SkillScreen).
-        if !message.text.isEmpty { PhoneMarkdown(text: SkillNotice.linkify(message.text, dateSec: message.date)) }
+        if !message.text.isEmpty { PhoneMarkdown(text: SkillNotice.linkify(message.text, dateSec: message.date), streaming: message.streaming) }
         ForEach(voices) { a in VoiceAttachmentView(attachment: a, backend: store.backend) }
         if !others.isEmpty { AttachmentStrip(attachments: others) }
         if let card = message.card { CardView(card: card, chatId: chatId, store: store) }
@@ -1103,8 +1107,8 @@ struct ShareSheet: UIViewControllerRepresentable {
 
 // A bot reply's Markdown: SuslikUI's MarkdownBlocks (shared with the Mac's message pictures), with the iPhone's code
 // and table blocks that open whole in their viewers (ReplyBlocks).
-@MainActor func PhoneMarkdown(text: String) -> MarkdownBlocks {
-  MarkdownBlocks(text: text, code: { AnyView(ReplyCodeBlock(language: $0, code: $1)) }, table: { AnyView(ReplyTable(table: $0)) })
+@MainActor func PhoneMarkdown(text: String, streaming: Bool = false) -> MarkdownBlocks {
+  MarkdownBlocks(text: text, streaming: streaming, code: { AnyView(ReplyCodeBlock(language: $0, code: $1)) }, table: { AnyView(ReplyTable(table: $0)) })
 }
 
 // iOS only: a message's files on the iPhone (pictures through the shared FileCache; the Mac uses Quick Look).

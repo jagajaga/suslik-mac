@@ -13,9 +13,14 @@ struct ChatViewers: ViewModifier {
   func body(content: Content) -> some View {
     content
       .environment(\.openViewer) { shown = $0 }
-      .sheet(item: $shown) { v in sheet(v) }
+      .sheet(item: Binding(get: { full == nil ? shown : nil }, set: { shown = $0 })) { v in sheet(v) }
+      // feature: chat.markdown
+      // A drawing is looked at over the whole screen.
+      .fullScreenCover(item: Binding(get: { full }, set: { shown = $0 })) { v in sheet(v) }
       .task(id: chatId) { await demo() }
   }
+
+  private var full: MessageViewer? { if case .drawing? = shown { shown } else { nil } }
 
   @ViewBuilder private func sheet(_ v: MessageViewer) -> some View {
     switch v {
@@ -33,9 +38,22 @@ struct ChatViewers: ViewModifier {
           .navigationBarTitleDisplayMode(.inline)
           .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Done") { shown = nil } } }
       }
+    case .drawing(let d):
+      NavigationStack {
+        DrawingViewer(source: d)
+          .navigationTitle(d.title)
+          .navigationBarTitleDisplayMode(.inline)
+          .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Done") { shown = nil } } }
+      }
     case .text(let m):
       MessageTextReader(message: m, backend: store.backend, selectAll: PhoneLaunch.current.screen == "reply-select")
     }
+  }
+
+  /// "reply-drawing-2", "-4": that answer of the chat, from its first line (feature: chat.markdown).
+  static func focusDemoMessage(in chat: Int64) {
+    guard let last = PhoneLaunch.current.screen?.split(separator: "-").last, let message = Int64(last) else { return }
+    ChatScreen.focus[chat] = message
   }
 
   /// The chat a reply capture opens (demo only): the budget chat's code and tables, the trip's reply with pictures,
@@ -45,6 +63,7 @@ struct ChatViewers: ViewModifier {
     case "reply-blocks"?, "reply-code"?, "reply-table"?: return 110
     case "reply-select"?, "reply-picture"?: return 102
     case "reply-file"?: return 104
+    case "reply-drawing"?, "reply-drawing-2"?, "reply-drawing-4"?, "reply-drawing-open"?: return DemoBackend.drawingsChatId
     default: return nil
     }
   }
@@ -65,6 +84,10 @@ struct ChatViewers: ViewModifier {
     case "reply-table":
       for b in blocks.reversed() {
         if case .table(let t) = b { shown = .table(t); break }
+      }
+    case "reply-drawing-open":
+      for b in blocks.reversed() {
+        if case .drawing(let d) = b { shown = .drawing(d); break }
       }
     case "reply-select":
       if let m = replies.last(where: { $0.attachments.contains(where: \.isImage) }) { shown = .text(m) }

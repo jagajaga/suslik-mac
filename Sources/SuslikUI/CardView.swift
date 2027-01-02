@@ -92,7 +92,7 @@ public struct CardView: View {
   /// Where Copy puts the text: the system's pasteboard (the tests watch what lands there).
   public static var pasteboard: @MainActor (String) -> Void = { Platform.copy($0) }
 
-  public static func plainText(_ text: String) -> String { String(Markdown.inline(text).characters) }
+  public static func plainText(_ text: String) -> String { String(Markdown.inline(Markdown.words(text)).characters) }
 
   /// The coordinate space the chat's row parts name, and where each card was last drawn in it (the layout tests).
   public static let space = "rowParts"

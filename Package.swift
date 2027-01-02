@@ -20,7 +20,8 @@ let package = Package(
     // Gateway client, models, live events, outbox, markdown: no UI, unit-tested.
     // Resources/connect: the server's generated extension catalogue and kinds (scripts/sync-catalog.sh), read by
     // ConnectResources (not Bundle.module: scripts/bundle.sh copies them into the app's own Resources).
-    .target(name: "SuslikKit", resources: [.copy("Resources/connect")]),
+    // Resources/drawing: the icons a drawing in an answer may name (Lucide), read by DrawingIcons the same way.
+    .target(name: "SuslikKit", resources: [.copy("Resources/connect"), .copy("Resources/drawing")]),
     // The screens and pieces both apps show (SwiftUI, macOS and iOS): written once, platform differences in small
     // adapters (Platform.swift). The iPhone app (iOS/) is a shell around them.
     .target(name: "SuslikUI", dependencies: ["SuslikKit"]),

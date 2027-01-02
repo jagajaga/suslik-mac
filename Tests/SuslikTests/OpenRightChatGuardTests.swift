@@ -57,7 +57,7 @@ import SuslikUI
   @Test func everyShowPostIsListed() throws {
     let request = ["Sources/Suslik/ShowRequests.swift": 1]
     let inWindow = [
-      "Sources/Suslik/ChatListCaptures.swift": 1,  // the chat list's screenshot runs
+      "Sources/Suslik/ChatListCaptures.swift": 2,  // the chat list's and the drawings' screenshot runs
       "Sources/Suslik/ChatList/ChatListController.swift": 1,  // Continue in New Chat (N2: not in this change)
       "Sources/Suslik/ChatActionsUI.swift": 1,  // Tidy Chats Now (its menu items)
       "Sources/Suslik/ChatList/ScrollBench.swift": 1,

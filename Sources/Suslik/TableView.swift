@@ -157,6 +157,21 @@ enum TableWindow {
   }
 }
 
+// feature: chat.markdown
+/// A drawing of an answer in a window of its own: SuslikUI's DrawingViewer, which zooms, the same viewer the iPhone opens
+/// over its screen.
+@MainActor
+enum DrawingWindow {
+  static func open(_ source: DrawingSource) {
+    let d = DrawingCache.drawing(source, width: DrawingCache.maxWidth, fontScale: 1)
+    let room = NSScreen.main?.visibleFrame.height ?? 800
+    AuxWindow.show(title: d.title.isEmpty ? String(localized: "Drawing") : d.title,
+                   size: CGSize(width: DrawingCache.maxWidth + 40, height: min(room - 80, max(260, d.size.height + 92)))) {
+      DrawingViewer(source: source).frame(minWidth: 320, minHeight: 200)
+    }
+  }
+}
+
 // feature: chat.code
 /// A code block whole, in a window of its own: SuslikUI's CodeViewer (monospaced, never wrapped, scrolled sideways,
 /// Copy and Share), the same viewer the iPhone opens in a sheet.

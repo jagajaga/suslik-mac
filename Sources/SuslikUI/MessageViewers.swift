@@ -1,19 +1,22 @@
 import SwiftUI
 import SuslikKit
 
-/// What a message's part opens whole over the chat: a code block or a table (the shared CodeViewer and TableViewer),
+/// What a message's part opens whole over the chat: a code block, a table or a drawing (the shared CodeViewer, TableViewer
+/// and DrawingViewer),
 /// or the message itself to select in as one document. The iPhone's chat shows them as sheets; the Mac opens the
 /// viewers in windows of their own (CodeWindow, TableWindow) and selects in its AppKit text.
 public enum MessageViewer: Identifiable, Hashable, Sendable {
   case code(language: String, code: String)
   case table(MarkdownTable)
   case text(Message)
+  case drawing(DrawingSource)
 
   public var id: String {
     switch self {
     case .code(let language, let code): "code-\(language)-\(code.hashValue)"
     case .table(let t): "table-\(t.hashValue)"
     case .text(let m): "text-\(m.chatId)-\(m.id)"
+    case .drawing(let d): "drawing-\(d.hashValue)"
     }
   }
 }

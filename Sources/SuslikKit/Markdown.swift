@@ -11,6 +11,8 @@ public enum MarkdownBlock: Hashable, Sendable {
   case quote(String)
   case rule
   case table(MarkdownTable)
+  /// A ```view (or ```svg) block: drawn, never shown as code (DrawingSource).
+  case drawing(DrawingSource)
 }
 
 /// A GFM pipe table: a header row, a delimiter row (`---`, `:--`, `--:`, `:-:`), then rows. Cells keep their inline
@@ -78,7 +80,9 @@ public struct MarkdownTable: Hashable, Sendable {
 }
 
 public enum Markdown {
-  public static func blocks(_ source: String) -> [MarkdownBlock] {
+  /// [streaming]: the text is still being written, so its last line may be half of something. A fence just opened shows
+  /// nothing until its language stands, and the drawing at the end is a part of one.
+  public static func blocks(_ source: String, streaming: Bool = false) -> [MarkdownBlock] {
     var out: [MarkdownBlock] = []
     var para: [String] = []
     var bullets: [String] = []
@@ -112,17 +116,25 @@ public enum Markdown {
         out.append(.table(MarkdownTable(header: header, rows: rows, alignments: aligns)))
       } else if t.hasPrefix("```") {
         flush()
+        if streaming, lines.isEmpty { break }
         let lang = String(t.dropFirst(3)).trimmingCharacters(in: .whitespaces)
         var code: [String] = []
+        var closed = false
         while let l = lines.first {
           lines = lines.dropFirst()
-          if l.trimmingCharacters(in: .whitespaces).hasPrefix("```") { break }
+          if l.trimmingCharacters(in: .whitespaces).hasPrefix("```") { closed = true; break }
           code.append(l)
         }
-        out.append(.code(language: lang, text: code.joined(separator: "\n")))
+        // The closing fence, one or two of its marks in.
+        if streaming, !closed, let last = code.last?.trimmingCharacters(in: .whitespaces), last == "`" || last == "``" { code.removeLast() }
+        if let language = DrawingSource.fence(t), DrawingSource.languages.contains(language) {
+          out.append(.drawing(DrawingSource(code: code.joined(separator: "\n"), partial: streaming && !closed)))
+        } else {
+          out.append(.code(language: lang, text: code.joined(separator: "\n")))
+        }
       } else if t.isEmpty {
         flush()
-      } else if t == "---" || t == "***" || t == "___" {
+      } else if isRule(t) {
         flush(); out.append(.rule)
       } else if let h = heading(t) {
         flush(); out.append(.heading(level: h.0, text: h.1))
@@ -143,6 +155,12 @@ public enum Markdown {
     }
     flush()
     return out
+  }
+
+  /// A line of three or more "-", "*" or "_" (spaces between them allowed).
+  static func isRule(_ t: String) -> Bool {
+    guard let c = t.first, c == "-" || c == "*" || c == "_" else { return false }
+    return t.allSatisfy { $0 == c || $0 == " " } && t.filter { $0 == c }.count >= 3
   }
 
   static func heading(_ t: String) -> (Int, String)? {
@@ -174,9 +192,9 @@ public enum Markdown {
   /// Inline Markdown as plain words (a table cell sorted or copied, a chip's title).
   public static func plain(_ text: String) -> String { String(inline(text).characters) }
 
-  /// One line for the chat list: markdown markers and line breaks removed.
+  /// One line for the chat list: markdown markers and line breaks removed, a drawing as its title.
   public static func preview(_ text: String, limit: Int = 140) -> String {
-    var s = String(inline(text).characters)
+    var s = String(inline(words(text)).characters)
     s = s.replacingOccurrences(of: "```", with: "").replacingOccurrences(of: "\n", with: " ")
     while s.contains("  ") { s = s.replacingOccurrences(of: "  ", with: " ") }
     s = s.trimmingCharacters(in: .whitespaces)

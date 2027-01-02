@@ -66,17 +66,17 @@ struct MessageDocument: View {
   nonisolated(unsafe) private static let built: NSCache<NSString, NSAttributedString> = { let c = NSCache<NSString, NSAttributedString>(); c.countLimit = 600; return c }()
 
   nonisolated static func build(text: String, images: [Attachment], loaded: [String: NSImage], color: NSColor, width: CGFloat = 0,
-                    scale: CGFloat = 1) -> NSAttributedString {
+                    scale: CGFloat = 1, partial: Bool = false) -> NSAttributedString {
     // Width matters only for tables (columns or stacked): bucketed so a few points of change reuse the same document.
-    let key = "\(text.hashValue)|\(text.count)|\(images.map(\.fileId).joined())|\(loaded.keys.sorted().joined())|\(color.hashValue)|\(Int(width / 24))|\(scale)" as NSString
+    let key = "\(text.hashValue)|\(text.count)|\(images.map(\.fileId).joined())|\(loaded.keys.sorted().joined())|\(color.hashValue)|\(Int(width / 24))|\(scale)|\(partial)" as NSString
     if let hit = built.object(forKey: key) { return hit }
-    let doc = makeDocument(text: text, images: images, loaded: loaded, color: color, width: width, scale: scale)
+    let doc = makeDocument(text: text, images: images, loaded: loaded, color: color, width: width, scale: scale, partial: partial)
     built.setObject(doc, forKey: key)
     return doc
   }
 
   private nonisolated static func makeDocument(text: String, images: [Attachment], loaded: [String: NSImage], color: NSColor, width: CGFloat,
-                                   scale: CGFloat) -> NSAttributedString {
+                                   scale: CGFloat, partial: Bool) -> NSAttributedString {
     let body = scale == 1 ? MessageDocument.body : NSFont(descriptor: MessageDocument.body.fontDescriptor, size: MessageDocument.body.pointSize * scale) ?? MessageDocument.body
     let out = NSMutableAttributedString()
     func paragraph(spacing: CGFloat = 8, indent: CGFloat = 0, head: CGFloat? = nil, tab: CGFloat? = nil) -> NSMutableParagraphStyle {
@@ -100,33 +100,34 @@ struct MessageDocument: View {
       out.append(s)
     }
 
-    for block in Markdown.blocks(text) {
+    for (n, block) in Markdown.blocks(text, streaming: partial).enumerated() {
       newline()
       switch block {
       case .paragraph(let s):
-        out.append(SelectableText.attributed(Markdown.inline(s), font: body, color: color, paragraph: paragraph()))
+        out.append(SelectableText.attributed(Markdown.inline(s), font: body, color: color, paragraph: paragraph(), sources: true))
       case .heading(let level, let s):
         let h = MarkdownView.heading(level)
         let f = scale == 1 ? h : NSFont(descriptor: h.fontDescriptor, size: h.pointSize * scale) ?? h
         let p = paragraph(spacing: 6)
-        p.paragraphSpacingBefore = 6
+        // The paragraph before it leaves 8 of it.
+        if n > 0 || !images.isEmpty { p.paragraphSpacingBefore = MarkdownHeading.above(level) - 8 }
         out.append(SelectableText.attributed(Markdown.inline(s), font: f, color: color, paragraph: p))
       case .bullet(let items):
         for (i, item) in items.enumerated() {
           if i > 0 { newline() }
           out.append(SelectableText.attributed(Markdown.inline(item), font: body, color: color, marker: "•",
-                                                paragraph: paragraph(spacing: i == items.count - 1 ? 8 : 3)))
+                                                paragraph: paragraph(spacing: i == items.count - 1 ? 8 : 3), sources: true))
         }
       case .numbered(let start, let items):
         let widest = "\(start + items.count - 1)."
         for (i, item) in items.enumerated() {
           if i > 0 { newline() }
           out.append(SelectableText.attributed(Markdown.inline(item), font: body, color: color, marker: "\(start + i).", markerWidthOf: widest,
-                                                paragraph: paragraph(spacing: i == items.count - 1 ? 8 : 3)))
+                                                paragraph: paragraph(spacing: i == items.count - 1 ? 8 : 3), sources: true))
         }
       case .quote(let s):
         let p = paragraph(indent: 14)
-        let q = NSMutableAttributedString(attributedString: SelectableText.attributed(Markdown.inline(s), font: body, color: .secondaryLabelColor, paragraph: p))
+        let q = NSMutableAttributedString(attributedString: SelectableText.attributed(Markdown.inline(s), font: body, color: .secondaryLabelColor, paragraph: p, sources: true))
         q.addAttribute(.suslikQuote, value: true, range: NSRange(location: 0, length: q.length))
         out.append(q)
       case .code(let lang, let code):
@@ -155,6 +156,11 @@ struct MessageDocument: View {
         out.append(DocumentTable.build(t, font: body, color: color, width: width))
       case .rule:
         out.append(NSAttributedString(string: "\u{00A0}", attributes: [.font: body, .paragraphStyle: paragraph(), .suslikRule: true]))
+      case .drawing(let d):
+        let p = paragraph(spacing: 12)
+        p.lineSpacing = 0
+        p.paragraphSpacingBefore = n > 0 ? 4 : 0
+        out.append(DrawingAttachment.text(d, scale: scale, paragraph: p))
       }
     }
     return out

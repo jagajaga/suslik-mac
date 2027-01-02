@@ -66,7 +66,8 @@ import Testing
       #expect(!shows(server), "\(text): the server's zone")
     }
     // Another day: the day is said too.
-    #expect(When.clock(at, now: at.addingTimeInterval(3 * 86_400)) == When.long(at))
+    let later = at.addingTimeInterval(3 * 86_400)
+    #expect(When.clock(at, now: later) == When.long(at, now: later))
   }
 
   @Test func oneSetOfStatusWords() {

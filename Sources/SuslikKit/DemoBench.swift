@@ -1,7 +1,7 @@
 import Foundation
 
 /// The scroll benchmark's chat (`--demo --bench-scroll`): a long conversation of everything a message can hold — long
-/// text, headings, lists, quotes, tables that fit and one that does not, code, pictures, replies — in a fixed order, so
+/// text, headings, lists, quotes, tables that fit and one that does not, code, pictures, drawings, replies — in a fixed order, so
 /// two runs scroll the same rows.
 extension DemoBackend {
   public static let benchChatId: Int64 = 190
@@ -73,6 +73,8 @@ extension DemoBackend {
       | Option C | 1 | text | steep | mail only | €8,200 | no |
       | Option D | 2 | text and images | gentle | local, slow | €13,800 | maybe |
       """,
+      drawingAnswers[0],
+      drawingAnswers[2],
     ]
     let questions = [
       "Summarise where the sample is at now.",

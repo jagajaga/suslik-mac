@@ -30,6 +30,8 @@ struct SelectableText: NSViewRepresentable {
   var color: NSColor = .labelColor
   /// A list marker ("•", "3.") drawn before the text with a hanging indent, so wrapped lines align under the text.
   var marker: String? = nil
+  /// Web links after a sentence are drawn as sources' chips (an answer's text).
+  var sources = false
   @Environment(\.textActions) private var actions
   @Environment(\.openURL) private var openURL
   /// View ▸ Bigger / Smaller and pinching in the chat (TextSize.swift).
@@ -43,7 +45,7 @@ struct SelectableText: NSViewRepresentable {
   /// 30-note), though the same page drew on macOS 27.
   static func makeView() -> MessageTextView {
     let storage = NSTextStorage()
-    let layout = NSLayoutManager()
+    let layout = MentionLayoutManager()
     let container = NSTextContainer(size: NSSize(width: 0, height: TextLayout.unbounded))
     layout.addTextContainer(container)
     storage.addLayoutManager(layout)
@@ -72,7 +74,7 @@ struct SelectableText: NSViewRepresentable {
 
   func updateNSView(_ v: MessageTextView, context: Context) {
     let f = scale == 1 ? font : NSFont(descriptor: font.fontDescriptor, size: font.pointSize * scale) ?? font
-    let s = SelectableText.attributed(text, font: f, color: color, marker: marker)
+    let s = SelectableText.attributed(text, font: f, color: color, marker: marker, sources: sources)
     if v.textStorage?.isEqual(to: s) != true { v.textStorage?.setAttributedString(s) }
     v.actions = actions
     v.open = { url in openURL(url) }
@@ -116,7 +118,7 @@ struct SelectableText: NSViewRepresentable {
   /// SwiftUI's styled text (bold, italic, code, strikethrough, links) as AppKit attributes at [font]; [marker] ("•",
   /// "3.") with a hanging indent as wide as [markerWidthOf] (the widest marker of its list) needs.
   nonisolated static func attributed(_ text: AttributedString, font: NSFont, color: NSColor, marker: String? = nil, markerWidthOf: String? = nil,
-                         paragraph: NSMutableParagraphStyle? = nil) -> NSAttributedString {
+                         paragraph: NSMutableParagraphStyle? = nil, sources: Bool = false) -> NSAttributedString {
     let out = NSMutableAttributedString()
     let para = paragraph ?? NSMutableParagraphStyle()
     if paragraph == nil { para.lineSpacing = 2 }
@@ -127,7 +129,13 @@ struct SelectableText: NSViewRepresentable {
       para.tabStops = [NSTextTab(textAlignment: .left, location: indent)]
       out.append(NSAttributedString(string: marker + "\t", attributes: [.font: font, .foregroundColor: NSColor.secondaryLabelColor, .paragraphStyle: para]))
     }
+    let pills = sources ? Markdown.pills(text) : []
     for run in text.runs {
+      // feature: chat.sources
+      if let p = pills.first(where: { $0.range.contains(run.range.lowerBound) }) {
+        if p.range.lowerBound == run.range.lowerBound { out.append(SourceLook.text(p.pill, font: font, paragraph: para)) }
+        continue
+      }
       var f = font
       var attrs: [NSAttributedString.Key: Any] = [.foregroundColor: color, .paragraphStyle: para]
       if let intent = run.inlinePresentationIntent {
@@ -167,11 +175,41 @@ final class MessageTextView: NSTextView {
 
   /// A click on a mention in his own message opens what it names (MentionLook.link).
   override func mouseDown(with event: NSEvent) {
+    // feature: chat.markdown
+    // A drawing: a click on a link in it opens the link, a double click the drawing itself (as a picture's does).
+    if let (source, drawing, p) = drawing(at: convert(event.locationInWindow, from: nil)) {
+      if event.clickCount == 1, let url = drawing.link(at: p, slack: 2) {
+        if let open { open(url) } else { Platform.open(url) }
+        return
+      }
+      if event.clickCount == 2, !drawing.isEmpty { DrawingWindow.open(source); return }
+    }
     if event.clickCount == 1, let url = mentionLink(at: convert(event.locationInWindow, from: nil)) {
       if let open { open(url) } else { Platform.open(url) }
       return
     }
     super.mouseDown(with: event)
+  }
+
+  /// The drawing under a point of this view, and the point in it.
+  func drawing(at p: NSPoint) -> (source: DrawingSource, drawing: Drawing, point: CGPoint)? {
+    guard let lm = layoutManager, let tc = textContainer, let ts = textStorage, ts.length > 0 else { return nil }
+    let pt = NSPoint(x: p.x - textContainerOrigin.x, y: p.y - textContainerOrigin.y)
+    let g = lm.glyphIndex(for: pt, in: tc)
+    guard let a = ts.attribute(.attachment, at: lm.characterIndexForGlyph(at: g), effectiveRange: nil) as? DrawingAttachment else { return nil }
+    let box = lm.boundingRect(forGlyphRange: NSRange(location: g, length: 1), in: tc)
+    let size = lm.attachmentSize(forGlyphAt: g)
+    guard size.width > 0, box.contains(pt) else { return nil }
+    let d = a.drawing(width: size.width)
+    return (a.source, d, CGPoint(x: pt.x - box.minX, y: pt.y - box.minY))
+  }
+
+  /// A site's icon arrived: the chips waiting for it are drawn again.
+  @objc private func siteIconArrived(_ n: Notification) {
+    guard let storage = textStorage, let host = n.object as? String else { return }
+    storage.enumerateAttribute(SourceLook.key, in: NSRange(location: 0, length: storage.length)) { v, _, stop in
+      if (v as? SourceLook.Box)?.pill.host == host { needsDisplay = true; stop.pointee = true }
+    }
   }
 
   /// The mention under a point of this view, if any.
@@ -321,7 +359,9 @@ final class MessageTextView: NSTextView {
 
   override func viewDidMoveToWindow() {
     super.viewDidMoveToWindow()
+    NotificationCenter.default.removeObserver(self, name: SiteIcons.arrived, object: nil)
     guard window != nil else { return }
+    NotificationCenter.default.addObserver(self, selector: #selector(siteIconArrived), name: SiteIcons.arrived, object: nil)
     if adopted != nil, !holdsAdopted { repair("viewDidMoveToWindow") }
     if selectionIsStale { clearSelection() }
   }
@@ -357,7 +397,7 @@ final class MessageTextView: NSTextView {
     while i < end {
       let paragraph = s.paragraphRange(for: NSRange(location: i, length: 0))
       let stop = min(NSMaxRange(paragraph), end)
-      var piece = s.substring(with: NSRange(location: i, length: stop - i))
+      var piece = MessageTextView.words(storage, NSRange(location: i, length: stop - i))
       if stop == NSMaxRange(paragraph), piece.hasSuffix("\n"), let cell = MessageTextView.cell(storage, at: paragraph.location) {
         piece.removeLast()
         if stop < end {
@@ -367,6 +407,23 @@ final class MessageTextView: NSTextView {
       }
       out += piece
       i = stop
+    }
+    return out
+  }
+
+  /// The characters of [range] as words: a drawing is its title in brackets, a source's chip the link's own words.
+  static func words(_ storage: NSTextStorage, _ range: NSRange) -> String {
+    let s = storage.string as NSString
+    var out = ""
+    storage.enumerateAttributes(in: range) { a, r, _ in
+      if let d = a[.attachment] as? DrawingAttachment { out += d.source.words; return }
+      if let b = a[SourceLook.key] as? SourceLook.Box {
+        // The whole chip at its first part inside the selection.
+        let before = r.location > range.location ? storage.attribute(SourceLook.key, at: r.location - 1, effectiveRange: nil) as? SourceLook.Box : nil
+        if before !== b { out += b.pill.words }
+        return
+      }
+      out += s.substring(with: r)
     }
     return out
   }
@@ -429,6 +486,21 @@ final class MessageTextView: NSTextView {
         menu.insertItem(show, at: 0)
         menu.insertItem(save, at: 1)
         menu.insertItem(.separator(), at: 2)
+      }
+      // Right-click on a drawing: as a picture on the pasteboard or in a file, or looked at closely.
+      drawingAtClick = nil
+      if let (source, drawing, _) = drawing(at: convert(event.locationInWindow, from: nil)), !drawing.isEmpty {
+        drawingAtClick = (source, drawing)
+        let items = [(String(localized: "Copy Picture"), "doc.on.doc", #selector(copyDrawing)),
+                     (String(localized: "Save Picture As…"), "square.and.arrow.down", #selector(saveDrawing)),
+                     (String(localized: "Open in Window"), "macwindow", #selector(openDrawing))]
+        for (n, i) in items.enumerated() {
+          let item = NSMenuItem(title: i.0, action: i.2, keyEquivalent: "")
+          item.image = NSImage(systemSymbolName: i.1, accessibilityDescription: nil)
+          item.target = self
+          menu.insertItem(item, at: n)
+        }
+        menu.insertItem(.separator(), at: items.count)
       }
       // Right-click in a table: copy it as Markdown, or open it whole.
       tableAtClick = nil
@@ -495,6 +567,18 @@ final class MessageTextView: NSTextView {
     NSPasteboard.general.clearContents()
     NSPasteboard.general.setString(code, forType: .string)
   }
+
+  /// The drawing under the pointer, for its menu.
+  private var drawingAtClick: (source: DrawingSource, drawing: Drawing)?
+  @objc private func copyDrawing() {
+    if let png = drawingAtClick?.drawing.png(palette: .app(effectiveAppearance)) { Platform.copyPicture(png) }
+  }
+  @objc private func saveDrawing() {
+    guard let d = drawingAtClick?.drawing, let png = d.png(palette: .app(effectiveAppearance)),
+          let file = MessageExport.write(png, named: d.fileName) else { NSSound.beep(); return }
+    FileActions.saveAs([file])
+  }
+  @objc private func openDrawing() { if let d = drawingAtClick { DrawingWindow.open(d.source) } }
 
   private var codeLanguage = ""
   private var tableAtClick: MarkdownTable?

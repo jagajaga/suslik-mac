@@ -51,7 +51,8 @@ enum MentionLook {
   }
 }
 
-/// Draws `MentionLook.fill` as rounded pills behind the glyphs (a token broken over two lines gets two).
+/// Draws `MentionLook.fill` as rounded pills behind the glyphs (a token broken over two lines gets two), and a source's
+/// chip behind its words (SourceLook).
 final class MentionLayoutManager: NSLayoutManager {
   override func drawBackground(forGlyphRange glyphsToShow: NSRange, at origin: NSPoint) {
     super.drawBackground(forGlyphRange: glyphsToShow, at: origin)
@@ -65,6 +66,20 @@ final class MentionLayoutManager: NSLayoutManager {
         let box = rect.offsetBy(dx: origin.x, dy: origin.y).insetBy(dx: -3, dy: 0)
         NSBezierPath(roundedRect: box, xRadius: min(6, box.height / 2), yRadius: min(6, box.height / 2)).fill()
       }
+    }
+    // feature: chat.sources
+    storage.enumerateAttribute(SourceLook.key, in: chars) { v, part, _ in
+      guard let pill = (v as? SourceLook.Box)?.pill else { return }
+      // The whole chip, whatever part of it is being drawn.
+      var r = NSRange()
+      storage.attribute(SourceLook.key, at: part.location, longestEffectiveRange: &r, in: NSRange(location: 0, length: storage.length))
+      let glyphs = glyphRange(forCharacterRange: r, actualCharacterRange: nil)
+      guard glyphs.length > 1, let font = storage.attribute(.font, at: r.location + 1, effectiveRange: nil) as? NSFont else { return }
+      let line = lineFragmentRect(forGlyphAt: glyphs.location, effectiveRange: nil)
+      let baseline = line.minY + location(forGlyphAt: glyphs.location + 1).y + origin.y
+      let rect = boundingRect(forGlyphRange: glyphs, in: container).offsetBy(dx: origin.x, dy: origin.y)
+      let size = font.pointSize
+      MainActor.assumeIsolated { SourceLook.draw(pill, in: rect, baseline: baseline, size: size) }
     }
   }
 }

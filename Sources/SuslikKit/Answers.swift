@@ -75,6 +75,7 @@ public extension Markdown {
       case .code: if out.last != codeNote { out.append(codeNote) }
       case .table(let t): out += ([t.header] + t.rows).map { sentence($0.map(words).filter { !$0.isEmpty }.joined(separator: ", ")) }
       case .rule: break
+      case .drawing(let d): out.append(sentence(d.title))
       }
     }
     return out.filter { !$0.isEmpty && $0 != "." }.joined(separator: "\n\n")

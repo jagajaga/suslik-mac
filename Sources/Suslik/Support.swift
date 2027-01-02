@@ -209,6 +209,13 @@ enum Screenshots {
         log("captures done in \(Int(Date().timeIntervalSince(started))) s")
         NSApp.terminate(nil); return
       }
+      // `--captures drawings` (feature: chat.markdown): the answers with pictures drawn in them, narrow, at the run's
+      // size and 1600 wide, in the run's look, and one picture in its window (captureDrawings).
+      if LaunchOptions.current.captures == "drawings" {
+        await captureDrawings(model: model, window: w, into: dir, sizes: [CGSize(width: 900, height: 1000), CGSize(width: size.width, height: 1000), CGSize(width: 1600, height: 1000)])
+        log("captures done in \(Int(Date().timeIntervalSince(started))) s")
+        NSApp.terminate(nil); return
+      }
       // `--captures attach` (feature: chat.attach): two pictures and a PDF in the composer with text, then sent as one
       // message, at the run's size and 1600 wide (captureAttach).
       if LaunchOptions.current.captures == "attach" {

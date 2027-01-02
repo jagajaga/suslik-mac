@@ -112,6 +112,8 @@ public protocol Backend: SectionsBackend, AccountBackend, WidgetBackend {
   func markRead(chatId: Int64, messageId: Int64) async throws
   func upload(fileURL: URL, mimeType: String) async throws -> Attachment
   func fileData(fileId: String) async throws -> Data
+  /// A site's icon for a source's chip (SourcePill.swift).
+  func siteIcon(host: String) async throws -> Data
   /// Answers a card; returns it frozen with the answer and the owner's answer message.
   func answerCard(chatId: Int64, cardId: String, clientId: String, reply: CardReply, card: Card) async throws -> (card: Card, message: Message)
   func setFavourite(chatId: Int64, messageId: Int64, on: Bool) async throws -> Message
