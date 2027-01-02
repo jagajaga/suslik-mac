@@ -6,7 +6,7 @@ import AppKit
 import UIKit
 #endif
 
-// feature: chat.markdown
+// feature: chat.drawings
 /// A drawing whole, to look at closely: pinched and double-tapped larger (it is drawn again at each size, never a blown-up
 /// picture), with Copy and Share as a PNG. The iPhone shows it over the full screen, the Mac in a window of its own.
 public struct DrawingViewer: View {

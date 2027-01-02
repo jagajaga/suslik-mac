@@ -5,7 +5,7 @@ import UIKit
 import SuslikKit
 @testable import SuslikUI
 
-/// An answer's drawings on the iPhone. feature: chat.markdown, chat.selection.document
+/// An answer's drawings on the iPhone. feature: chat.drawings, chat.selection.document
 @MainActor @Suite struct DrawingPhoneTests {
   static let text = "Before.\n\n```view\n<title>A map</title>\n<text>Left part</text>\n```\n\nAfter."
 

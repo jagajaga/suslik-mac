@@ -171,6 +171,7 @@ GET /api/v1/secrets/changes/:id                      # SettingsScreen.swift:88 -
 GET /api/v1/secrets/payments                         # SettingsScreen.swift:88 -> SecretsSettings -> SecretsModel.load
 GET /api/v1/secrets/selfadmin                        # SettingsScreen.swift:88 -> SecretsSettings -> SecretsModel.load
 GET /api/v1/secrets/selfadmin/:id/:x                 # SettingsScreen.swift:88 -> SecretsSettings -> DiffSheet/ShotSheet (SecretsSettings.swift:502, :503)
+GET /api/v1/site-icon                                # SiteIcons.swift:120 (Sources/SuslikUI) -> Sources/SuslikKit/SourcePill.swift:74
 GET /api/v1/skills/:name                             # SkillScreen.swift -> SuslikUI/SkillView.swift -> SectionsBackend.skill; ChatScreen.swift Learned notice links, ChatInspector.swift Learned Here -> SkillScreen
 GET /api/v1/tidy                                     # PhoneApp.swift:96 store.start -> Store.refresh/runTidyPoll -> Tidy.swift:734
 POST /api/v1/tidy/combine-all                        # ChatsScreen.swift:143 -> TidySheet (TidyViews.swift:300)

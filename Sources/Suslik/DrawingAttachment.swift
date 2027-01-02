@@ -2,7 +2,7 @@ import AppKit
 import SuslikKit
 import SuslikUI
 
-// feature: chat.markdown
+// feature: chat.drawings
 /// A drawing of an answer inside the chat's text: one character of the message's document, as high as the drawing is at
 /// the line's width, painted from the same Drawing the iPhone shows. It is part of the text, so a selection runs across
 /// it, Copy gives its title and nothing beside it moves. It keeps nothing: the document is shared by rows of any width.

@@ -3,7 +3,7 @@ import Testing
 @testable import SuslikKit
 @testable import SuslikUI
 
-// feature: chat.markdown
+// feature: chat.drawings
 /// A drawing in the system's own colours and symbols, as this Mac has them (DrawingLook+System).
 @MainActor @Suite struct DrawingSystemLookTests {
   @Test(arguments: [(false, false), (true, false), (false, true), (true, true)]) func wordsAreClearInTheSystemsColours(_ dark: Bool, _ increased: Bool) {
