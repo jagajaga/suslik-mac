@@ -29,6 +29,10 @@ enum DrawingLook {
     return min(half, card)
   }
 
+  /// How much larger than its own units a free drawing gets in a wide chat, when it was given no width: its words stay
+  /// near the size of the answer's.
+  static let enlarged: CGFloat = 1.25
+
   /// The largest box that, filled and with one icon in it, is an icon's tile.
   static let maxTile: CGFloat = 48
   /// How much of a tile or a round badge its icon takes at the most, when the reader's text is large.

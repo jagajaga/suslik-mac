@@ -458,6 +458,9 @@ final class DrawingBox {
     return inner + sides
   }()
 
+  /// The widest it is drawn (a picture does not grow without end; everything else takes what it gets).
+  private lazy var most: CGFloat = if case .svg(let s) = kind { s.most(asked: h) + sides } else { .infinity }
+
   private func gaps(_ n: Int) -> CGFloat { gap * CGFloat(max(0, n - 1)) }
 
   /// Several of the same thing side by side (chips, a legend): they go on in the next line rather than get narrow.
@@ -476,7 +479,7 @@ final class DrawingBox {
   private func width(in room: CGFloat, stretched: Bool) -> CGFloat {
     if let w { return min(room, max(w.of(room), least)) }
     if stretched { return room }
-    if isPicture { return room }
+    if isPicture { return min(room, most) }
     return min(room, ceil(natural))
   }
 
@@ -498,7 +501,7 @@ final class DrawingBox {
     switch kind {
     case .text(let t): content = t.lines(room).height
     case .icon(let i): content = min(i.size, largest)
-    case .svg(let s): content = s.height(width: room, asked: h)
+    case .svg(let s): content = s.height(width: min(room, s.most(asked: h)), asked: h)
     case .col:
       content = children.reduce(gaps(children.count)) { $0 + $1.height($1.width(in: room, stretched: stretches)) }
     case .row:
@@ -581,8 +584,14 @@ final class DrawingBox {
     var open = boxes.indices.filter { part(boxes[$0]) > 0 }
     guard !open.isEmpty else { return out }
     if pictures {
-      let free = (room - total) / CGFloat(open.count)
-      for i in open { out[i] += free }
+      // In equal parts, and what one of them has no use for goes to the others.
+      var free = room - total
+      open.sort { boxes[$0].most - out[$0] < boxes[$1].most - out[$1] }
+      for (n, i) in open.enumerated() {
+        let more = min(free / CGFloat(open.count - n), max(0, boxes[i].most - out[i]))
+        out[i] += more
+        free -= more
+      }
       return out
     }
     // Equal parts, except for those that need more.
@@ -656,7 +665,10 @@ final class DrawingBox {
       if let symbol = i.symbol { canvas.add(.symbol(.init(name: symbol, rect: box, weight: weight, color: i.color, ink: ink, art: art.steps))) }
       else { art.steps.forEach(canvas.add) }
     case .svg(let s):
-      s.paint(CGRect(x: room.minX, y: room.minY, width: width, height: s.height(width: width, asked: h)), canvas)
+      // In the middle of its card, else from the left like the text.
+      let side: Align = switch align { case .start?, .center?, .end?: align!; default: canvas.outer == nil ? .start : .center }
+      let drawn = min(width, s.most(asked: h))
+      s.paint(CGRect(x: room.minX + Self.start(side, width - drawn), y: room.minY, width: drawn, height: s.height(width: drawn, asked: h)), canvas)
     case .col: paintColumn(room, canvas)
     case .row:
       let lines = rows(width)
@@ -689,6 +701,9 @@ final class DrawingBox {
         y += high + gap
       }
     case .stack:
+      // What lies over a picture goes where the picture goes.
+      let pictured = canvas.outer == nil && align == nil && children.contains(where: \.isPicture)
+      let width = pictured ? children.reduce(0) { max($0, $1.width(in: width, stretched: false)) } : width
       for b in children {
         let w = b.width(in: width, stretched: align == .stretch)
         let own = min(max(room.height, 0), b.percentHeight(of: room.height) ?? b.height(w))

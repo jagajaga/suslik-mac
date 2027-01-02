@@ -265,6 +265,31 @@ import Testing
     #expect(least.width > free.width * 0.745 && least.width < free.width * 0.8, "\(least.width) of \(free.width)")
   }
 
+  @Test func aPictureDoesNotGrowWithoutEnd() {
+    func at(_ before: String, _ attributes: String = "", _ after: String = "", width: CGFloat = 700) -> CGRect {
+      let d = Self.make("\(before)<svg viewBox=\"0 0 200 100\" \(attributes)><rect width=\"200\" height=\"100\" fill=\"red\"/></svg>\(after)", width)
+      return Self.marks(d).first { $0.color == DrawingColor.parse("red") }?.box ?? .null
+    }
+    func near(_ a: CGRect, _ x: CGFloat, _ w: CGFloat, _ h: CGFloat) -> Bool {
+      abs(a.minX - x) < 0.5 && abs(a.width - w) < 0.5 && abs(a.height - h) < 0.5
+    }
+    // At most 1.25 times its units, from the left like the text; no higher than it is drawn.
+    #expect(near(at(""), 0, 250, 125))
+    #expect(Self.make("<svg viewBox=\"0 0 200 100\"><rect width=\"200\" height=\"100\"/></svg>", 700).size.height < 130)
+    // As before where there is less room, and when it was given a width.
+    #expect(near(at("", width: 180), 0, 180, 90))
+    #expect(near(at("", "w=\"400\""), 0, 400, 200) && near(at("", "w=\"100%\""), 0, 700, 350))
+    // In the middle of a card, however deep in it; where it is told to stand, there.
+    #expect(near(at("<col fill=\"card\">", "", "</col>"), 225, 250, 125) && near(at("<col stroke=\"border\"><col>", "", "</col></col>"), 225, 250, 125))
+    #expect(near(at("", "fill=\"card\""), 225, 250, 125) && near(at("<col align=\"end\">", "", "</col>"), 450, 250, 125))
+    // A height of its own holds its width too.
+    #expect(near(at("", "h=\"50\""), 0, 100, 50))
+    // Beside words it leaves them the room, with no hole between; what lies over it stays over it.
+    let row = "<svg viewBox=\"0 0 200 100\"><rect width=\"200\" height=\"100\" fill=\"red\"/></svg><text>Beside</text>"
+    #expect(abs((Self.texts("<row gap=\"10\">\(row)</row>", 700).first?.box.minX ?? 0) - 260) < 1)
+    #expect(abs((Self.texts("<stack>\(row)</stack>", 700).first?.box.midX ?? 0) - 125) < 1)
+  }
+
   @Test func linesAreCutWithAnEllipsis() {
     let long = String(repeating: "word ", count: 80)
     #expect(Self.texts("<text lines=\"2\">\(long)</text>").count == 2)

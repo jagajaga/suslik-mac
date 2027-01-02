@@ -50,6 +50,14 @@ struct DrawingSVG {
     return min(DrawingLayout.maxHeight, max(1, width * view.height / view.width))
   }
 
+  /// The widest it gets: no limit when it was given a width.
+  func most(asked: DrawingBox.Length?) -> CGFloat {
+    guard w == nil else { return .infinity }
+    let most = view.width * DrawingLook.enlarged
+    guard case .units? = asked else { return most }
+    return min(most, height(width: most, asked: asked) * view.width / view.height)
+  }
+
   func paint(_ rect: CGRect, _ canvas: DrawingCanvas) {
     let k = min(rect.width / view.width, rect.height / view.height)
     guard k > 0, k.isFinite else { return }

@@ -133,7 +133,16 @@ import SuslikKit
           let rep = try #require(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(size.width * 2), pixelsHigh: Int(size.height * 2), bitsPerSample: 8,
                                                   samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0))
           rep.size = size
+          // On the page the messages stand on: the list itself has no background.
+          NSGraphicsContext.saveGraphicsState()
+          NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+          h.window.appearance?.performAsCurrentDrawingAppearance {
+            NSColor.windowBackgroundColor.setFill()
+            NSRect(origin: .zero, size: size).fill()
+          }
+          NSGraphicsContext.restoreGraphicsState()
           view.cacheDisplay(in: view.bounds, to: rep)
+          #expect(rep.colorAt(x: 2, y: 2)?.alphaComponent == 1)
           try rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: "\(dir)/\(answer.0)-\(Int(width))-\(name).png"))
         }
       }
