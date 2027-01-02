@@ -300,8 +300,7 @@ struct PhoneRoot: View {
       // with that part; ChatViewers and OpensMessageFiles open it.
       if let chat = ChatViewers.demoChat(PhoneLaunch.current.screen) {
         for _ in 0..<50 where store.chat(chat) == nil { try? await Task.sleep(for: .milliseconds(100)) }
-        // "reply-drawing-2", "-4": that answer of the chat, from its first line (feature: chat.markdown).
-        if let message = PhoneLaunch.current.screen?.split(separator: "-").last.flatMap({ Int64($0) }) { ChatScreen.focus[chat] = message }
+        ChatViewers.focusDemoMessage(in: chat)
         chatPath = [chat]
       }
       // "favourite-open": the demo's starred reply opened from Favourites, at the message (feature: chat.favourites).

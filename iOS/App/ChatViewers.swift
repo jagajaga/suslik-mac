@@ -50,6 +50,12 @@ struct ChatViewers: ViewModifier {
     }
   }
 
+  /// "reply-drawing-2", "-4": that answer of the chat, from its first line (feature: chat.markdown).
+  static func focusDemoMessage(in chat: Int64) {
+    guard let last = PhoneLaunch.current.screen?.split(separator: "-").last, let message = Int64(last) else { return }
+    ChatScreen.focus[chat] = message
+  }
+
   /// The chat a reply capture opens (demo only): the budget chat's code and tables, the trip's reply with pictures,
   /// Chat B's spreadsheet. Nil for any other screen.
   static func demoChat(_ screen: String?) -> Int64? {
