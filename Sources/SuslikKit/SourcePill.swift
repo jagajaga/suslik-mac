@@ -1,6 +1,5 @@
 import Foundation
 
-// feature: chat.sources
 /// A web page an answer leans on: a link standing after the end of a sentence, drawn as a chip with the site's icon
 /// (the same chip as the app's own sources, SourceChips) instead of a blue word. A link inside a sentence stays a link.
 public struct SourcePill: Hashable, Sendable {

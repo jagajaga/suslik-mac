@@ -158,14 +158,14 @@ struct WholeMessageText: UIViewRepresentable {
 
 /// A message's parts as one attributed text for UIKit's text view (WholeMessageText), styled as the chat draws them.
 enum SelectDocument {
-  /// A drawing in the text, and its words.
-  final class DrawnAttachment: NSTextAttachment { var words = "" }
+  /// On a drawing's place in the text: its words.
+  static let drawn = NSAttributedString.Key("suslik.drawn")
 
   /// [range] as plain words: a drawing is its title in brackets, a picture nothing.
   static func words(_ s: NSAttributedString, _ range: NSRange) -> String {
     var out = ""
-    s.enumerateAttribute(.attachment, in: range) { a, r, _ in
-      out += a == nil ? (s.string as NSString).substring(with: r).replacingOccurrences(of: "\u{FFFC}", with: "") : (a as? DrawnAttachment)?.words ?? ""
+    s.enumerateAttribute(drawn, in: range) { words, r, _ in
+      out += words as? String ?? (s.string as NSString).substring(with: r).replacingOccurrences(of: "\u{FFFC}", with: "")
     }
     return out
   }
@@ -227,8 +227,7 @@ enum SelectDocument {
         // The drawing as the chat shows it; its words are what Copy takes as text (Self.words).
         let drawing = DrawingCache.drawing(d, width: usable, fontScale: body.pointSize / 17)
         let dark = UITraitCollection.current.userInterfaceStyle == .dark
-        let att = DrawnAttachment()
-        att.words = d.words
+        let att = NSTextAttachment()
         if let cg = drawing.image(palette: .app(dark: dark, page: .init(hex: dark ? 0 : 0xffffff), accent: dark ? .init(hex: 0x0a84ff) : .init(hex: 0x007aff)), scale: 3) {
           att.image = UIImage(cgImage: cg, scale: 3, orientation: .up)
         }
@@ -236,6 +235,7 @@ enum SelectDocument {
         att.accessibilityLabel = drawing.spoken
         let s = NSMutableAttributedString(attributedString: NSAttributedString(attachment: att))
         s.addAttribute(.paragraphStyle, value: paragraph(spacing: 10), range: NSRange(location: 0, length: s.length))
+        s.addAttribute(drawn, value: d.words, range: NSRange(location: 0, length: s.length))
         out.append(s)
       case .rule:
         out.append(NSAttributedString(string: "———", attributes: [.font: body, .foregroundColor: UIColor.separator, .paragraphStyle: paragraph()]))

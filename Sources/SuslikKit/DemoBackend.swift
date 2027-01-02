@@ -155,7 +155,8 @@ public actor DemoBackend: Backend {
     fund.attachments = [Attachment(fileId: "demo-list", name: "list-1.csv", mimeType: "text/csv", size: 2_310)]
     fund.favourite = true
     let budget = DemoBackend.budgetChat(t)
-    msgs = [101: chatA, 102: trip, 103: mail, 104: [fund], 105: [plan, planYes], 110: budget]
+    let drawings = DemoBackend.drawingsChat(t)
+    msgs = [101: chatA, 102: trip, 103: mail, 104: [fund], 105: [plan, planYes], 110: budget, DemoBackend.drawingsChatId: drawings]
     msgs[101]?[1].favourite = true
     func av(_ e: String, _ c: String, _ col: String) -> Avatar { Avatar(emoji: e, category: c, color: col) }
     chatList = [
@@ -166,6 +167,7 @@ public actor DemoBackend: Backend {
       Chat(id: 104, title: "Chat B", updatedAt: t - 400_000, lastMessage: fund, avatar: av("📋", "other", "#F2A541")),
       Chat(id: 105, title: "Week plan", updatedAt: t - 499_000, lastMessage: planYes, avatar: av("🗓️", "personal", "#E07A5F")),
       Chat(id: 110, title: "Sample budget", updatedAt: t - 600_000, lastMessage: budget.last, avatar: av("📊", "research", "#6C8EBF")),
+      Chat(id: DemoBackend.drawingsChatId, title: "How things work", updatedAt: t - 649_900, lastMessage: drawings.last, avatar: av("🧩", "other", "#8E7CC3")),
     ]
     chatList[0].meetingIds = ["rec_kickoff", "rec_coffee"]
     chatList[0].pinned = true

@@ -136,7 +136,10 @@ final class DrawingBox {
     /// Never content of a box: what a drawing is called, and parts of pictures standing outside one.
     private static let silent: Set<String> = ["title", "desc", "metadata", "head", "defs", "image", "img"]
 
-    private func holdsBoxes(_ node: DrawingNode) -> Bool { node.nodes.contains { Self.boxes.contains($0.tag) || holdsBoxes($0) } }
+    /// Parts of a sentence; any other element is a text of its own.
+    private static let inline: Set<String> = ["a", "b", "strong", "i", "em", "u", "s", "del", "code", "kbd", "span", "tspan", "small", "big", "sub", "sup", "mark", "font"]
+
+    private func holdsBoxes(_ node: DrawingNode) -> Bool { node.nodes.contains { !Self.inline.contains($0.tag) && $0.tag != "br" || holdsBoxes($0) } }
 
     /// A box's content: its boxes, and the words between them as texts. An element nobody knows is its content.
     private func content(_ node: DrawingNode, centred: Bool) -> [DrawingBox] {
@@ -162,7 +165,13 @@ final class DrawingBox {
               flush(ended: true)
               walk(k)
               flush(ended: !waits(k))
-            } else { words += k.words }
+            } else if Self.inline.contains(k.tag) {
+              words += k.words
+            } else {
+              flush(ended: true)
+              words = k.words
+              flush(ended: !waits(k))
+            }
           }
         }
       }

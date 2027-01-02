@@ -54,4 +54,28 @@ extension Screenshots {
       log("chatlist: no reply in chat 102")
     }
   }
+
+  /// `--captures drawings` (feature: chat.markdown): each answer of the demo's "How things work" from its first line, at
+  /// each of [sizes], and the last answer's picture in its own window.
+  static func captureDrawings(model: AppModel, window w: NSWindow, into dir: String, sizes: [CGSize]) async {
+    guard let store = model.store else { log("drawings: no store"); return }
+    let chat = DemoBackend.drawingsChatId
+    NotificationCenter.default.post(name: .suslikShow, object: "chat:\(chat)")
+    try? await Task.sleep(nanoseconds: 2_000_000_000)
+    for s in sizes {
+      w.setFrame(NSRect(origin: CGPoint(x: w.frame.minX, y: w.frame.maxY - s.height), size: s), display: true)
+      try? await Task.sleep(nanoseconds: 1_200_000_000)
+      for m in store.messages[chat] ?? [] where m.fromBot {
+        ChatListController.current?.reveal(messageId: m.id)
+        try? await Task.sleep(nanoseconds: 2_200_000_000)
+        await capture(to: "\(dir)/96-drawing-\(m.id)-\(Int(s.width)).png")
+      }
+    }
+    let drawings = (store.messages[chat] ?? []).flatMap { Markdown.blocks($0.text) }.compactMap { if case .drawing(let d) = $0 { d } else { nil } }
+    guard let last = drawings.last else { log("drawings: none"); return }
+    DrawingWindow.open(last)
+    try? await Task.sleep(nanoseconds: 1_200_000_000)
+    if let own = NSApp.windows.first(where: { $0.title == last.title }) { await capture(to: "\(dir)/96-drawing-window.png", target: own) }
+    else { log("drawings: the window did not open") }
+  }
 }

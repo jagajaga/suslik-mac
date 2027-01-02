@@ -1,6 +1,5 @@
 import Foundation
 
-// feature: chat.markdown
 /// A drawing inside an answer: a fenced block with the language `view` (boxes that lay themselves out, text, icons, free
 /// drawing) or `svg` (one bare `<svg>`), as the bot wrote it. Both apps draw it natively from the same model: parser
 /// (DrawingParser), layout (DrawingLayout) and the list of what to paint (Drawing), all here; the apps only paint it.

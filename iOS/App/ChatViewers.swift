@@ -57,6 +57,7 @@ struct ChatViewers: ViewModifier {
     case "reply-blocks"?, "reply-code"?, "reply-table"?: return 110
     case "reply-select"?, "reply-picture"?: return 102
     case "reply-file"?: return 104
+    case "reply-drawing"?, "reply-drawing-2"?, "reply-drawing-4"?, "reply-drawing-open"?: return DemoBackend.drawingsChatId
     default: return nil
     }
   }
@@ -77,6 +78,10 @@ struct ChatViewers: ViewModifier {
     case "reply-table":
       for b in blocks.reversed() {
         if case .table(let t) = b { shown = .table(t); break }
+      }
+    case "reply-drawing-open":
+      for b in blocks.reversed() {
+        if case .drawing(let d) = b { shown = .drawing(d); break }
       }
     case "reply-select":
       if let m = replies.last(where: { $0.attachments.contains(where: \.isImage) }) { shown = .text(m) }
