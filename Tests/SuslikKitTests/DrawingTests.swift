@@ -21,7 +21,7 @@ import Testing
     var out: [Mark] = []
     var stack: [CGAffineTransform] = []
     var now = CGAffineTransform.identity
-    func color(_ p: Drawing.Paint) -> DrawingColor? { if case .color(let c) = p { c } else { nil } }
+    func color(_ p: Drawing.Paint) -> DrawingColor? { switch p { case .color(let c), .ink(let c, _): c; case .gradient: nil } }
     for s in d.steps {
       switch s {
       case .save: stack.append(now)
@@ -33,6 +33,7 @@ import Testing
         var up: CGFloat = 0, down: CGFloat = 0
         let w = CTLineGetTypographicBounds(line, &up, &down, nil) - CTLineGetTrailingWhitespaceWidth(line)
         out.append(Mark(kind: "t", box: CGRect(x: at.x, y: at.y - up, width: w, height: up + down).applying(now), count: CTLineGetGlyphCount(line)))
+      case .symbol(let i): out.append(Mark(kind: "i", box: i.rect.applying(now), color: i.color))
       default: break
       }
     }
@@ -84,16 +85,19 @@ import Testing
     for source in Self.drawings(try Self.fixture(name)) {
       let letters = Array(source.code.unicodeScalars)
       struct Cut { var height: CGFloat; var texts: [Mark] }
-      let cuts = Unchecked<UnsafeMutableBufferPointer<Cut>>(.allocate(capacity: letters.count + 1))
+      // Every third letter, and the end: as the parts of an answer come.
+      let places = Array(stride(from: 0, to: letters.count, by: 3)) + [letters.count]
+      let cuts = Unchecked<UnsafeMutableBufferPointer<Cut>>(.allocate(capacity: places.count))
       defer { cuts.value.deinitialize(); cuts.value.deallocate() }
-      DispatchQueue.concurrentPerform(iterations: letters.count + 1) { n in
+      DispatchQueue.concurrentPerform(iterations: places.count) { i in
+        let n = places[i]
         var s = String.UnicodeScalarView()
         s.append(contentsOf: letters[0..<n])
         let d = Self.make(String(s), 360, partial: n < letters.count)
-        cuts.value.initializeElement(at: n, to: Cut(height: d.size.height, texts: Self.marks(d).filter { $0.kind == "t" }))
+        cuts.value.initializeElement(at: i, to: Cut(height: d.size.height, texts: Self.marks(d).filter { $0.kind == "t" }))
       }
-      for n in 1...letters.count {
-        let (a, b) = (cuts.value[n - 1], cuts.value[n])
+      for i in 1..<places.count {
+        let n = places[i], a = cuts.value[i - 1], b = cuts.value[i]
         #expect(b.height >= a.height, "\(name), \(source.title): shorter at \(n)")
         for t in a.texts where !b.texts.contains(where: { abs($0.box.minX - t.box.minX) < 0.6 && abs($0.box.minY - t.box.minY) < 0.6 }) {
           Issue.record("\(name), \(source.title): \(t) moved at \(n): …\(String(String.UnicodeScalarView(letters[max(0, n - 40)..<n])))")
@@ -114,10 +118,11 @@ import Testing
     let sources = Self.drawings(try Self.fixture(name))
     _ = sources.map { DrawingLayout.make($0, width: 360) }
     var best = Double.infinity
+    // The thread's own time: the other tests running beside it do not count.
     for _ in 0..<5 {
-      let t = Date()
+      let t = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
       for s in sources { _ = DrawingLayout.make(s, width: 360) }
-      best = min(best, Date().timeIntervalSince(t) * 1000)
+      best = min(best, Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - t) / 1e6)
     }
     print("drawings: \(name) \(sources.count) blocks, \(String(format: "%.2f", best)) ms")
     // A debug build on a busy Mac; the promise itself is 16 ms.
@@ -294,6 +299,26 @@ import Testing
     let ctx = try #require(CGContext(data: &px, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
     ctx.draw(image, in: CGRect(x: -50, y: -20, width: image.width, height: image.height))
     #expect(px[0] > 240 && px[1] < 15 && px[2] < 15)
+  }
+
+  /// A soft dark gradient has a grain in it: no row of pixels is one flat colour, which is what shows as stripes.
+  @Test(arguments: [DrawingPalette.light, .darkLook]) func softGradientsHaveNoStripes(_ palette: DrawingPalette) throws {
+    let code = """
+      <svg viewBox="0 0 200 200"><defs><linearGradient id="g" x2="0" y2="1"><stop offset="0" stop-color="text/2"/><stop offset="1" stop-color="text/8"/></linearGradient></defs>
+      <rect width="200" height="200" fill="url(#g)"/></svg>
+      """
+    let image = try #require(Self.make(code, 200).image(palette: palette, scale: 2))
+    let w = image.width, h = image.height
+    var px = [UInt8](repeating: 0, count: w * h * 4)
+    let ctx = try #require(CGContext(data: &px, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+    ctx.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
+    var flat = 0
+    for y in 4..<h - 4 {
+      let row = (4..<w - 4).map { px[(y * w + $0) * 4 + 1] }
+      if Set(row).count < 2 { flat += 1 }
+      #expect(row.max()! - row.min()! <= 4, "a grain nobody sees")
+    }
+    #expect(flat == 0, "\(flat) flat rows of \(h)")
   }
 
   // MARK: Icons

@@ -19,33 +19,7 @@ public enum DrawingText {
     var color: DrawingColor = .text
   }
 
-  // MARK: fonts
-
-  private struct FontKey: Hashable { let size: CGFloat, weight: CGFloat, italic: Bool, mono: Bool }
-  private struct Fonts: @unchecked Sendable { var made: [FontKey: CTFont] = [:] }
-  private static let fonts = Mutex(Fonts())
-
-  /// The system's font at a CSS weight (400 regular, 600 semibold, 700 bold), as the apps' own text has.
-  static func font(_ look: Look) -> CTFont {
-    let key = FontKey(size: look.size, weight: look.weight, italic: look.italic, mono: look.mono)
-    return fonts.withLock { f in
-      if let hit = f.made[key] { return Unchecked(hit) }
-      // The system's weights: -1...1, regular 0.
-      let steps: [(CGFloat, CGFloat)] = [(100, -0.8), (200, -0.6), (300, -0.4), (400, 0), (500, 0.23), (600, 0.3), (700, 0.4), (800, 0.56), (900, 0.62)]
-      let weight = steps.min { abs($0.0 - look.weight) < abs($1.0 - look.weight) }?.1 ?? 0
-      let base: CTFont = look.mono
-        ? CTFontCreateWithName(".AppleSystemUIFontMonospaced-Regular" as CFString, look.size, nil)
-        : CTFontCreateUIFontForLanguage(.system, look.size, nil) ?? CTFontCreateWithName("Helvetica Neue" as CFString, look.size, nil)
-      var traits: [CFString: Any] = [kCTFontWeightTrait: weight]
-      if look.italic { traits[kCTFontSlantTrait] = 0.07; traits[kCTFontSymbolicTrait] = CTFontSymbolicTraits.traitItalic.rawValue }
-      let plain = weight == 0 && !look.italic
-      let made = plain ? base : CTFontCreateCopyWithAttributes(base, look.size, nil,
-                                                               CTFontDescriptorCreateWithAttributes([kCTFontTraitsAttribute: traits] as CFDictionary))
-      if f.made.count > 400 { f.made.removeAll() }
-      f.made[key] = made
-      return Unchecked(made)
-    }.value
-  }
+  // MARK: lines
 
   /// "600", "bold": a weight as the markup writes it.
   static func weight(_ s: String?) -> CGFloat {
@@ -59,7 +33,7 @@ public enum DrawingText {
   }
 
   static func attributes(_ look: Look) -> [NSAttributedString.Key: Any] {
-    [NSAttributedString.Key(kCTFontAttributeName as String): font(look),
+    [NSAttributedString.Key(kCTFontAttributeName as String): DrawingLook.font(look),
      NSAttributedString.Key(kCTForegroundColorFromContextAttributeName as String): true,
      NSAttributedString.Key(colorKey): ColorBox(look.color)]
   }

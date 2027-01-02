@@ -55,22 +55,6 @@ final class DrawingAttachment: NSTextAttachment {
   }
 }
 
-extension DrawingPalette {
-  /// The app's colours in an AppKit look.
-  static func app(_ look: NSAppearance) -> DrawingPalette {
-    let dark = look.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-    var page = RGBA(hex: dark ? 0x1e1e1e : 0xffffff), accent = RGBA(hex: dark ? 0x0a84ff : 0x007aff)
-    look.performAsCurrentDrawingAppearance {
-      func rgba(_ c: NSColor) -> RGBA? {
-        c.usingColorSpace(.sRGB).map { RGBA(red: $0.redComponent, green: $0.greenComponent, blue: $0.blueComponent, alpha: $0.alphaComponent) }
-      }
-      page = rgba(.windowBackgroundColor) ?? page
-      accent = rgba(.controlAccentColor) ?? accent
-    }
-    return app(dark: dark, page: page, accent: accent)
-  }
-}
-
 // feature: chat.sources
 /// A web source in the text of an answer: its words on a chip with the site's icon, drawn by MentionLayoutManager behind
 /// them (SourceChipLook: the same chip the iPhone draws, and the app's own sources have under the reply).

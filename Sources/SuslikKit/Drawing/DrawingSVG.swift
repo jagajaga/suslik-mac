@@ -62,14 +62,13 @@ struct DrawingSVG {
   }
 
   /// An icon: line art 24 by 24, in one colour.
-  static func icon(_ art: DrawingNode, _ color: DrawingColor, in rect: CGRect, _ canvas: DrawingCanvas) {
+  static func icon(_ art: DrawingNode, _ color: Drawing.Paint, line: CGFloat, in rect: CGRect, _ canvas: DrawingCanvas) {
     canvas.add(.save)
     canvas.add(.transform(CGAffineTransform(translationX: rect.minX, y: rect.minY).scaledBy(x: rect.width / 24, y: rect.height / 24)))
     var look = Look()
     look.fill = nil
-    look.stroke = .color(color)
-    look.current = color
-    look.line = .init(width: 2, cap: .round, join: .round)
+    look.stroke = color
+    look.line = .init(width: line, cap: .round, join: .round)
     var painter = Painter(art, partial: false, view: CGRect(x: 0, y: 0, width: 24, height: 24), canvas: canvas)
     painter.content(of: art, look)
     canvas.add(.restore)
@@ -105,6 +104,8 @@ struct DrawingSVG {
     private var gradients: [String: Drawing.Gradient] = [:]
     /// The rectangles drawn so far, in the picture's units: words inside one stay inside it.
     private var rects: [CGRect] = []
+    /// What is filled so far, in the picture's units: words on a shape are made clear against it.
+    private var fills: [(box: CGRect, path: CGPath, back: CGAffineTransform, color: DrawingColor)] = []
     private var depth = 0
     /// Points a unit of the picture takes: letters are made at the size they are seen at (the system's font draws small
     /// ones wider and looser, which looks wrong enlarged).
@@ -257,6 +258,7 @@ struct DrawingSVG {
       guard by < 1 else { return p }
       switch p {
       case .color(let c): return .color(c.faded(by))
+      case .ink(let c, let ink): return .ink(c.faded(by), ink)
       case .gradient(var g):
         g.stops = g.stops.map { ($0.at, $0.color.faded(by)) }
         return .gradient(g)
@@ -265,13 +267,25 @@ struct DrawingSVG {
 
     private mutating func paint(_ path: CGPath, _ node: DrawingNode, _ look: Look) {
       if let fill = look.fill, node.tag != "line", look.fillOpacity > 0 {
-        canvas.add(.fill(path, Self.faded(fill, look.fillOpacity), evenOdd: look.evenOdd))
+        let paint = Self.faded(fill, look.fillOpacity)
+        canvas.add(.fill(path, paint, evenOdd: look.evenOdd))
+        note(path, paint, look)
       }
       if let stroke = look.stroke, look.line.width > 0, look.strokeOpacity > 0 {
         canvas.add(.stroke(path, Self.faded(stroke, look.strokeOpacity), look.line))
       }
       if node.tag == "rect", look.fill != nil || look.stroke != nil { rects.append(path.boundingBoxOfPath.applying(look.place)) }
       if !look.markers.isEmpty, ["line", "polyline", "polygon", "path"].contains(node.tag) { markers(path, look) }
+    }
+
+    private mutating func note(_ path: CGPath, _ paint: Drawing.Paint, _ look: Look) {
+      let t = look.place
+      guard depth == 0, fills.count < 400, abs(t.a * t.d - t.b * t.c) > 1e-9 else { return }
+      let color: DrawingColor? = switch paint {
+      case .color(let c), .ink(let c, _): c
+      case .gradient(let g): g.stops.isEmpty ? nil : g.stops[g.stops.count / 2].color
+      }
+      if let color { fills.append((path.boundingBoxOfPath.applying(t), path, t.inverted(), color)) }
     }
 
     private mutating func markers(_ path: CGPath, _ look: Look) {
@@ -446,7 +460,7 @@ struct DrawingSVG {
           guard !p.text.isEmpty else { continue }
           var color = DrawingColor.text
           switch p.look.fill {
-          case .color(let c)?: color = c.faded(p.look.fillOpacity)
+          case .color(let c)?, .ink(let c, _)?: color = c.faded(p.look.fillOpacity)
           case .gradient(let g)?: color = g.stops.first?.color ?? .text
           case nil: color = .named(.text, opacity: 0)
           }
@@ -498,6 +512,10 @@ struct DrawingSVG {
         }
       }
       let x = left(width) + shift
+      let seen = CGPoint(x: x + width / 2, y: start.y + (lines.first?.1.y ?? 0) - first.fontSize * 0.35).applying(t)
+      let under = fills.filter { $0.box.contains(seen) && $0.path.contains(seen.applying($0.back)) }.map(\.color)
+      if !under.isEmpty { canvas.add(.ground(canvas.ground + under)) }
+      defer { if !under.isEmpty { canvas.add(.ground(canvas.ground)) } }
       let scaled = abs(scale - 1) > 0.001
       if scaled {
         canvas.add(.save)

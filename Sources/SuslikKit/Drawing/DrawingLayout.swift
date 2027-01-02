@@ -11,11 +11,26 @@ final class DrawingCanvas {
   private(set) var painted = false
   /// More than any drawing needs: markers on every point of every line must not fill the memory.
   static let maxSteps = 20_000
+  /// What is filled behind what is painted now, from the page up.
+  private(set) var ground: [DrawingColor] = []
+  /// The card the next box stands in.
+  var outer: DrawingLook.Outer?
+
+  /// [paint] on top of one more fill.
+  func on(_ fill: DrawingColor?, _ paint: () -> Void) {
+    guard let fill else { return paint() }
+    ground.append(fill)
+    steps.append(.ground(ground))
+    paint()
+    ground.removeLast()
+    steps.append(.ground(ground))
+  }
+
   var isFull: Bool { steps.count >= Self.maxSteps }
 
   func add(_ step: Drawing.Step) {
     switch step {
-    case .fill, .stroke, .text: painted = true
+    case .fill, .stroke, .text, .symbol: painted = true
     default: break
     }
     steps.append(step)
@@ -32,12 +47,13 @@ enum DrawingLayout {
   static func make(_ source: DrawingSource, width: CGFloat, fontScale: CGFloat = 1) -> Drawing {
     let width = min(maxWidth, max(40, width.isFinite ? width : maxWidth))
     let root = DrawingParser.parse(source.code)
-    let build = DrawingBox.Build(partial: source.partial, fontScale: min(4, max(0.5, fontScale)))
+    let build = DrawingBox.Build(partial: source.partial, fontScale: min(4, max(0.5, fontScale)), symbols: DrawingLook.usesSymbols(root))
     let title = source.title
     let canvas = DrawingCanvas()
     var height: CGFloat = 0
     if let box = build.root(root) {
       height = min(maxHeight, ceil(box.height(width)))
+      box.matchIcons(beside: 400)
       box.paint(CGRect(x: 0, y: 0, width: width, height: height), canvas)
     }
     if canvas.painted {
@@ -47,7 +63,7 @@ enum DrawingLayout {
     let words = DrawingCanvas()
     height = 0
     if !source.partial, !title.isEmpty {
-      let text = DrawingBox(.text(DrawingBox.Words(title, DrawingText.Look(size: 15 * build.fontScale, color: .muted), align: .start, lines: 0)))
+      let text = DrawingBox(.text(DrawingBox.Words(title, DrawingText.Look(size: DrawingLook.size(15, build.fontScale), color: .muted), align: .start, lines: 0)))
       height = ceil(text.height(width))
       text.paint(CGRect(x: 0, y: 0, width: width, height: height), words)
     }
@@ -93,8 +109,16 @@ final class DrawingBox {
     case grid(Int)
     case stack
     case text(Words)
-    case icon(DrawingNode, CGFloat, DrawingColor)
+    case icon(Icon)
     case svg(DrawingSVG)
+  }
+
+  struct Icon {
+    let art: DrawingNode
+    /// The system's own, when the drawing's icons are its symbols.
+    let symbol: String?
+    let size: CGFloat
+    let color: DrawingColor
   }
 
   let kind: Kind
@@ -104,7 +128,10 @@ final class DrawingBox {
   var grow: CGFloat = 0
   var pad = Pad()
   var gap: CGFloat = 0
-  var radius: CGFloat = 0
+  /// As written; nil when it was not.
+  var radius: CGFloat?
+  /// Of the text beside an icon.
+  private var weight: CGFloat = 400
   var fill: DrawingColor?
   var stroke: DrawingColor?
   var strokeWidth: CGFloat = 1
@@ -121,6 +148,7 @@ final class DrawingBox {
   struct Build {
     let partial: Bool
     let fontScale: CGFloat
+    let symbols: Bool
 
     /// What already stands in the chat must not move: what the rest of the text could still shift waits for its end.
     private func waits(_ node: DrawingNode) -> Bool { partial && !node.closed }
@@ -192,8 +220,9 @@ final class DrawingBox {
         box = made
       case "icon":
         guard let name = node["name"], let art = DrawingIcons.icon(name) else { return nil }
-        let size = min(400, max(8, DrawingNumber.value(node["size"]) ?? DrawingNumber.value(node["w"]) ?? DrawingNumber.value(node["h"]) ?? 22)) * fontScale
-        box = DrawingBox(.icon(art, size, DrawingColor.parse(node["color"] ?? node["stroke"] ?? "text") ?? .text))
+        let size = min(400, max(8, DrawingNumber.value(node["size"]) ?? DrawingNumber.value(node["w"]) ?? DrawingNumber.value(node["h"]) ?? 22))
+        box = DrawingBox(.icon(Icon(art: art, symbol: symbols ? DrawingLook.symbol(name) : nil, size: DrawingLook.size(size, fontScale),
+                                    color: DrawingColor.parse(node["color"] ?? node["stroke"] ?? "text") ?? .text)))
         apply(node, to: box)
         box.stroke = nil; box.w = nil; box.h = nil
         return box
@@ -232,8 +261,8 @@ final class DrawingBox {
     }
 
     private func text(_ node: DrawingNode, _ words: String, align: Align?, centred: Bool) -> DrawingBox? {
-      let size = min(44, max(12, DrawingNumber.value(node["size"]) ?? 15)) * fontScale
-      let look = DrawingText.Look(size: max(11, size), weight: DrawingText.weight(node["weight"]),
+      let size = min(44, max(12, DrawingNumber.value(node["size"]) ?? 15))
+      let look = DrawingText.Look(size: DrawingLook.size(size, fontScale), weight: DrawingText.weight(node["weight"]),
                                   color: DrawingColor.parse(node["color"] ?? "text") ?? .text)
       let lines = min(200, max(0, Int(DrawingNumber.value(node["lines"]) ?? 0)))
       let text = Words(words, look, align: align ?? (centred ? .center : .start), lines: lines)
@@ -247,8 +276,8 @@ final class DrawingBox {
       if let g = node["grow"] { box.grow = min(100, max(0, DrawingNumber.value(g) ?? 1)) }
       box.pad = Pad(node["pad"])
       box.gap = min(200, max(0, DrawingNumber.value(node["gap"]) ?? 0))
-      box.radius = min(2000, max(0, DrawingNumber.value(node["r"]) ?? 0))
-      box.fill = node["fill"].flatMap { DrawingColor.parse($0) }
+      box.radius = DrawingNumber.value(node["r"]).map { min(2000, max(0, $0)) }
+      box.fill = node["fill"].flatMap { DrawingColor.parse($0) }.map { DrawingLook.fill($0, holds: !box.children.isEmpty) }
       box.stroke = node["stroke"].flatMap { DrawingColor.parse($0) }
       box.strokeWidth = min(40, max(0, DrawingNumber.value(node["stroke-width"]) ?? 1))
       box.opacity = min(1, max(0, DrawingNumber.value(node["opacity"]) ?? 1))
@@ -341,7 +370,7 @@ final class DrawingBox {
     func paint(_ rect: CGRect, _ canvas: DrawingCanvas) {
       let all = lines(rect.width)
       let step = DrawingText.lineHeight(all.size)
-      let font = DrawingText.font(.init(size: all.size, weight: look.weight))
+      let font = DrawingLook.font(.init(size: all.size, weight: look.weight))
       let down = (step - CTFontGetAscent(font) - CTFontGetDescent(font)) / 2 + CTFontGetAscent(font)
       for l in all.lines {
         guard !canvas.isFull else { return }
@@ -373,9 +402,9 @@ final class DrawingBox {
           switch mark {
           case .code:
             let box = CGRect(x: a - 2, y: y + step * 0.1, width: b - a + 4, height: step * 0.84)
-            canvas.add(.fill(DrawingPath.rounded(box, 4, 4), .color(.named(.grey, opacity: 0.18)), evenOdd: false))
+            canvas.add(.fill(DrawingLook.box(box, 4), .color(DrawingLook.code), evenOdd: false))
           case .strike:
-            canvas.add(.fill(CGPath(rect: CGRect(x: a, y: baseline - all.size * 0.28, width: b - a, height: max(1, all.size / 15)), transform: nil), .color(look.color), evenOdd: false))
+            canvas.add(.fill(CGPath(rect: CGRect(x: a, y: baseline - all.size * 0.28, width: b - a, height: max(1, all.size / 15)), transform: nil), .ink(look.color, .words), evenOdd: false))
           case .link(let url):
             canvas.links.append(.init(rect: CGRect(x: a, y: y, width: b - a, height: step), url: url))
           }
@@ -396,7 +425,7 @@ final class DrawingBox {
     let inner: CGFloat
     switch kind {
     case .text(let t): inner = t.least
-    case .icon(_, let size, _): inner = size
+    case .icon(let i): inner = i.size
     case .svg(let s): inner = s.least
     case .col, .stack, .grid: inner = children.reduce(0) { max($0, $1.least) }
     case .row:
@@ -415,7 +444,7 @@ final class DrawingBox {
     let inner: CGFloat
     switch kind {
     case .text(let t): inner = t.natural
-    case .icon(_, let size, _): inner = size
+    case .icon(let i): inner = i.size
     case .svg(let s): inner = s.size.width
     case .col, .stack: inner = children.reduce(0) { max($0, $1.natural) }
     case .row: inner = children.reduce(gaps(children.count)) { $0 + $1.natural }
@@ -464,7 +493,7 @@ final class DrawingBox {
     let content: CGFloat
     switch kind {
     case .text(let t): content = t.lines(room).height
-    case .icon(_, let size, _): content = size
+    case .icon(let i): content = i.size
     case .svg(let s): content = s.height(width: room, asked: h)
     case .col:
       content = children.reduce(gaps(children.count)) { $0 + $1.height($1.width(in: room, stretched: stretches)) }
@@ -587,19 +616,40 @@ final class DrawingBox {
     guard !canvas.isFull, rect.minY < DrawingLayout.maxHeight, opacity > 0 else { return }
     if opacity < 1 { canvas.add(.beginGroup(opacity)) }
     defer { if opacity < 1 { canvas.add(.endGroup) } }
-    if let fill, rect.width > 0, rect.height > 0 { canvas.add(.fill(DrawingPath.rounded(rect, radius, radius), .color(fill), evenOdd: false)) }
+    let edge = isTile ? DrawingLook.tileCorner(rect.width, asked: radius) : DrawingLook.corner(radius, rect.size, in: canvas.outer)
+    if let fill, rect.width > 0, rect.height > 0 { canvas.add(.fill(DrawingLook.box(rect, edge), .color(fill), evenOdd: false)) }
     if let stroke, strokeWidth > 0, rect.width > strokeWidth, rect.height > strokeWidth {
-      let edge = rect.insetBy(dx: strokeWidth / 2, dy: strokeWidth / 2)
-      canvas.add(.stroke(DrawingPath.rounded(edge, max(0, radius - strokeWidth / 2), max(0, radius - strokeWidth / 2)), .color(stroke), .init(width: strokeWidth)))
+      let line = rect.insetBy(dx: strokeWidth / 2, dy: strokeWidth / 2)
+      canvas.add(.stroke(DrawingLook.box(line, max(0, edge - strokeWidth / 2)), .color(stroke), .init(width: strokeWidth)))
     }
+    let outer = canvas.outer
+    defer { canvas.outer = outer }
+    let least = min(pad.top, pad.right, pad.bottom, pad.left)
+    if isCard { canvas.outer = .init(corner: edge, pad: least) } else { canvas.outer?.pad += least }
+    canvas.on(fill) { paintContent(rect, canvas) }
+  }
+
+  /// A small square with an icon and nothing else in it.
+  private var isTile: Bool {
+    guard fill != nil, children.count == 1, case .icon = children[0].kind, case .units(let a)? = w, case .units(let b)? = h else { return false }
+    return a == b && a <= DrawingLook.maxTile
+  }
+
+  private func paintContent(_ rect: CGRect, _ canvas: DrawingCanvas) {
     let (left, width) = inner(rect.width)
     let room = CGRect(x: rect.minX + left, y: rect.minY + pad.top, width: width, height: max(0, rect.height - pad.top - pad.bottom))
     switch kind {
     case .text(let t):
       let free = max(0, room.height - t.lines(width).height)
       t.paint(room.offsetBy(dx: 0, dy: justify == .center ? free / 2 : justify == .end ? free : 0), canvas)
-    case .icon(let art, let size, let color):
-      DrawingSVG.icon(art, color, in: CGRect(x: room.minX + Self.start(align ?? .start, max(0, room.width - size)), y: room.minY, width: size, height: size), canvas)
+    case .icon(let i):
+      // On a soft container of its own hue a sign is as clear as the words there.
+      let ink: DrawingLook.Ink = if case .soft(let hue)? = canvas.ground.last, case .named(hue, _) = i.color { .words } else { .sign }
+      let box = CGRect(x: room.minX + Self.start(align ?? .start, max(0, room.width - i.size)), y: room.minY, width: i.size, height: i.size)
+      let art = DrawingCanvas()
+      DrawingSVG.icon(i.art, .ink(i.color, ink), line: DrawingLook.line(weight), in: box, art)
+      if let symbol = i.symbol { canvas.add(.symbol(.init(name: symbol, rect: box, weight: weight, color: i.color, ink: ink, art: art.steps))) }
+      else { art.steps.forEach(canvas.add) }
     case .svg(let s):
       s.paint(CGRect(x: room.minX, y: room.minY, width: width, height: s.height(width: width, asked: h)), canvas)
     case .col: paintColumn(room, canvas)
@@ -641,6 +691,19 @@ final class DrawingBox {
                        y: room.minY + Self.start(justify == .start && !givesJustify ? .center : justify, room.height - own), width: w, height: own), canvas)
       }
     }
+  }
+
+  /// Every icon as heavy as the text it stands beside: the first of its box, or of the one around that.
+  func matchIcons(beside around: CGFloat) {
+    if case .icon = kind { weight = around; return }
+    guard !children.isEmpty else { return }
+    let own = children.lazy.compactMap(\.textWeight).first ?? around
+    for c in children { c.matchIcons(beside: own) }
+  }
+
+  private var textWeight: CGFloat? {
+    if case .text(let t) = kind { return t.look.weight }
+    return children.lazy.compactMap(\.textWeight).first
   }
 
   /// A stack's children stand in its middle unless it says where.

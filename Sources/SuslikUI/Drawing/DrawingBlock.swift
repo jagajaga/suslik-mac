@@ -163,25 +163,3 @@ extension DrawingText {
   /// The Mac's body text is 13 points, and a drawing's is written for 15: the same size there as the answer around it.
   public static let macScale: CGFloat = 13.0 / 15
 }
-
-extension DrawingPalette {
-  /// The app's own colours in the look a view has.
-  static func app(_ e: EnvironmentValues) -> DrawingPalette {
-    let dark = e.colorScheme == .dark
-    func rgba(_ c: Color) -> RGBA {
-      let r = c.resolve(in: e)
-      return RGBA(red: CGFloat(r.red), green: CGFloat(r.green), blue: CGFloat(r.blue), alpha: CGFloat(r.opacity))
-    }
-    return app(dark: dark, page: rgba(e.drawingPage ?? .chatPage), accent: rgba(.accentColor))
-  }
-
-  /// On [page]: cards, surfaces and lines are steps away from it.
-  public static func app(dark: Bool, page: RGBA, accent: RGBA) -> DrawingPalette {
-    let to: CGFloat = dark ? 1 : 0
-    func step(_ by: CGFloat) -> RGBA {
-      RGBA(red: page.red + (to - page.red) * by, green: page.green + (to - page.green) * by, blue: page.blue + (to - page.blue) * by)
-    }
-    return (dark ? DrawingPalette.darkLook : .light)
-      .with(page: page, card: step(dark ? 0.105 : 0.04), surface: step(dark ? 0.165 : 0.075), border: step(dark ? 0.26 : 0.175), accent: accent)
-  }
-}

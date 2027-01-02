@@ -2,6 +2,7 @@ import CoreGraphics
 import CoreText
 import Foundation
 import ImageIO
+import Synchronization
 import UniformTypeIdentifiers
 
 /// A drawing laid out at one width: what to paint, in order, in points from its top left corner. Made off the main thread,
@@ -20,10 +21,25 @@ public final class Drawing: @unchecked Sendable {
     case stroke(CGPath, Paint, Stroke)
     /// A line of text, its baseline's start here.
     case text(CTLine, CGPoint)
+    /// One of the system's symbols in its box; where the system has none, [art] is drawn instead.
+    case symbol(Symbol)
+    /// What the next words and signs stand on, from the page up: their colours are made clear against it.
+    case ground([DrawingColor])
+  }
+
+  struct Symbol {
+    let name: String
+    let rect: CGRect
+    let weight: CGFloat
+    let color: DrawingColor
+    let ink: DrawingLook.Ink
+    let art: [Step]
   }
 
   enum Paint {
     case color(DrawingColor)
+    /// A colour that must be clear against its ground.
+    case ink(DrawingColor, DrawingLook.Ink)
     case gradient(Gradient)
   }
 
@@ -80,6 +96,11 @@ public final class Drawing: @unchecked Sendable {
     defer { ctx.restoreGState() }
     ctx.textMatrix = CGAffineTransform(scaleX: 1, y: -1)
     ctx.clip(to: CGRect(origin: .zero, size: size).insetBy(dx: -2, dy: -2))
+    var ground = palette.page
+    paint(steps, in: ctx, palette, &ground)
+  }
+
+  private func paint(_ steps: [Step], in ctx: CGContext, _ palette: DrawingPalette, _ ground: inout DrawingPalette.RGBA) {
     for step in steps {
       switch step {
       case .save: ctx.saveGState()
@@ -97,8 +118,8 @@ public final class Drawing: @unchecked Sendable {
         ctx.restoreGState()
       case .fill(let p, let paint, let evenOdd):
         switch paint {
-        case .color(let c):
-          ctx.setFillColor(palette.cgColor(c))
+        case .color, .ink:
+          ctx.setFillColor(Drawing.color(paint, palette, ground))
           ctx.addPath(p)
           ctx.fillPath(using: evenOdd ? .evenOdd : .winding)
         case .gradient(let g):
@@ -110,8 +131,8 @@ public final class Drawing: @unchecked Sendable {
         }
       case .stroke(let p, let paint, let s):
         switch paint {
-        case .color(let c):
-          ctx.setStrokeColor(palette.cgColor(c))
+        case .color, .ink:
+          ctx.setStrokeColor(Drawing.color(paint, palette, ground))
           ctx.setLineWidth(s.width)
           ctx.setLineCap(s.cap)
           ctx.setLineJoin(s.join)
@@ -132,12 +153,63 @@ public final class Drawing: @unchecked Sendable {
         for run in CTLineGetGlyphRuns(line) as? [CTRun] ?? [] {
           let a = CTRunGetAttributes(run) as NSDictionary
           let color = (a[DrawingText.colorKey] as? DrawingText.ColorBox)?.color ?? .text
-          ctx.setFillColor(palette.cgColor(color))
+          ctx.setFillColor(palette.ink(color, on: ground, .words).cgColor)
           ctx.textPosition = at
           CTRunDraw(run, ctx, CFRange(location: 0, length: 0))
         }
+      case .symbol(let s):
+        if !Drawing.paint(s, in: ctx, palette, ground) { paint(s.art, in: ctx, palette, &ground) }
+      case .ground(let list):
+        ground = list.reduce(palette.page) { palette.rgba($1).over($0) }
       }
     }
+  }
+
+  private static func color(_ p: Paint, _ palette: DrawingPalette, _ ground: DrawingPalette.RGBA) -> CGColor {
+    switch p {
+    case .color(let c): palette.cgColor(c)
+    case .ink(let c, let ink): palette.ink(c, on: ground, ink).cgColor
+    case .gradient(let g): palette.cgColor(g.stops.first?.color ?? .text)
+    }
+  }
+
+  private struct SymbolKey: Hashable { let name: String, side: Int, weight: CGFloat }
+  private struct SymbolPictures: @unchecked Sendable { var made: [SymbolKey: CGImage?] = [:] }
+  private static let symbolPictures = Mutex(SymbolPictures())
+
+  /// A symbol as sharp as the pixels it lands on. False when the system has none of its name.
+  private static func paint(_ s: Symbol, in ctx: CGContext, _ palette: DrawingPalette, _ ground: DrawingPalette.RGBA) -> Bool {
+    guard let make = palette.symbols?.make else { return false }
+    // Room around it: some symbols are a little wider than their box.
+    let box = s.rect.insetBy(dx: -s.rect.width * 0.1, dy: -s.rect.height * 0.1)
+    let t = ctx.userSpaceToDeviceSpaceTransform
+    let scale = sqrt(abs(t.a * t.d - t.b * t.c))
+    guard scale > 0, scale.isFinite, box.width > 0 else { return true }
+    let side = min(2048, max(4, Int((box.width * scale).rounded())))
+    let key = SymbolKey(name: s.name, side: side, weight: s.weight)
+    let picture = symbolPictures.withLock { p in
+      if let hit = p.made[key] { return Unchecked(hit) }
+      let made = make(s.name, side, s.rect.width * CGFloat(side) / box.width * DrawingLook.symbolSize, s.weight)
+      if p.made.count > 400 { p.made.removeAll() }
+      p.made[key] = .some(made)
+      return Unchecked(made)
+    }.value
+    guard let picture else { return false }
+    // On whole pixels, so that its lines are not smeared over two.
+    var at = box
+    if t.b == 0, t.c == 0 {
+      let d = box.applying(t)
+      at = CGRect(x: d.minX.rounded(), y: d.minY.rounded(), width: CGFloat(side), height: CGFloat(side)).applying(t.inverted())
+    }
+    ctx.saveGState()
+    ctx.translateBy(x: at.minX, y: at.maxY)
+    ctx.scaleBy(x: 1, y: -1)
+    let here = CGRect(origin: .zero, size: at.size)
+    ctx.clip(to: here, mask: picture)
+    ctx.setFillColor(palette.ink(s.color, on: ground, s.ink).cgColor)
+    ctx.fill(here)
+    ctx.restoreGState()
+    return true
   }
 
   private static func paint(_ g: Gradient, over box: CGRect, in ctx: CGContext, _ palette: DrawingPalette) {
@@ -148,6 +220,11 @@ public final class Drawing: @unchecked Sendable {
       ctx.setFillColor(palette.cgColor(first.color))
       ctx.fill(box.insetBy(dx: -abs(box.width) - 50, dy: -abs(box.height) - 50))
       return
+    }
+    ctx.saveGState()
+    defer {
+      ctx.restoreGState()
+      if let grain { ctx.draw(grain, in: CGRect(x: box.minX, y: box.minY, width: 64, height: 64), byTiling: true) }
     }
     if g.inBox {
       guard box.width > 0, box.height > 0 else {
@@ -166,6 +243,25 @@ public final class Drawing: @unchecked Sendable {
       ctx.drawLinearGradient(gradient, start: g.from, end: g.to, options: options)
     }
   }
+
+  /// A grain of one level of brightness, two pixels a point: a soft gradient has only a few levels to fall through, and
+  /// without it they show as stripes and rings.
+  private static let grain: CGImage? = {
+    let side = 128
+    var px = [UInt8](repeating: 0, count: side * side * 4)
+    var seed: UInt32 = 2_463_534_242
+    for i in 0..<side * side {
+      seed ^= seed << 13; seed ^= seed >> 17; seed ^= seed << 5
+      // White, black or nothing, at the least opacity there is.
+      let n = seed % 3
+      if n < 2 { px[i * 4 + 3] = 1 }
+      if n == 0 { px[i * 4] = 1; px[i * 4 + 1] = 1; px[i * 4 + 2] = 1 }
+    }
+    guard let data = CGDataProvider(data: Data(px) as CFData), let space = CGColorSpace(name: CGColorSpace.sRGB) else { return nil }
+    return CGImage(width: side, height: side, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: side * 4, space: space,
+                   bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue), provider: data, decode: nil,
+                   shouldInterpolate: false, intent: .defaultIntent)
+  }()
 
   /// The drawing as a picture of its own on the page's colour, [scale] pixels a point (Copy, Save and Share as PNG).
   public func png(palette: DrawingPalette, scale: CGFloat = 3, margin: CGFloat = 16) -> Data? {
